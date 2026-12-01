@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.67
 - (EN) riscv-dm follows oep-spec 72d74e3 (other harts, debug §4): while a high-level op uses DATA0 / DATA1 the probe halts the module's
   other harts that run and runs them again once the mailbox is back. A CH32H417 sketch on the V5F with SerialDMSeq re-placed its frame
   under the probe's abstract commands on the V3F; the block op's cleanup then failed and the connection closed (the host's next request
