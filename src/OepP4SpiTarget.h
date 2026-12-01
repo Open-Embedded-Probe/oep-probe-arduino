@@ -116,12 +116,12 @@ class P4SpiTarget final : public Interface {
   uint32_t transactions_ = 0;
   uint32_t errors_ = 0;
   // the one in-flight transaction (word aligned for the driver)
-  alignas(4) uint8_t tx_buffer_[kMaxFrame];
-  alignas(4) uint8_t rx_buffer_[kMaxFrame];
-  size_t armed_length_ = 0;
+  [[maybe_unused]] alignas(4) uint8_t tx_buffer_[kMaxFrame];
+  [[maybe_unused]] alignas(4) uint8_t rx_buffer_[kMaxFrame];
+  [[maybe_unused]] size_t armed_length_ = 0;
   // the discard transaction while nothing is armed: MISO 0, MOSI dropped
-  alignas(4) uint8_t idle_tx_[kMaxFrame] = {};
-  alignas(4) uint8_t idle_rx_[kMaxFrame];
+  [[maybe_unused]] alignas(4) uint8_t idle_tx_[kMaxFrame] = {};
+  [[maybe_unused]] alignas(4) uint8_t idle_rx_[kMaxFrame];
   // finished transactions, oldest first
   uint8_t queue_[kQueueDepth][kMaxFrame];
   uint8_t queue_length_[kQueueDepth] = {};

@@ -19,8 +19,10 @@
 
 #include "OepRegistry.h"
 
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize("O2")
+#endif
 
 namespace oep {
 namespace blocks {
@@ -461,4 +463,6 @@ class Encoder {
 }  // namespace blocks
 }  // namespace oep
 
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
+#endif

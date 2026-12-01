@@ -124,7 +124,7 @@ class P4I2cTarget final : public Interface {
   bool started_ = false;
   uint32_t stretch_us_ = 0;   // kept by configure, 0 again when the plan goes (fixture §3)
   uint16_t nack_from_ = 0;     // configure's nack_from: NACK the n-th data byte of a write and after (0: none)
-  uint16_t ack_index_ = 0;     // the data bytes of the write under way whose ACK the interrupt has decided
+  [[maybe_unused]] uint16_t ack_index_ = 0;     // the data bytes of the write under way whose ACK the interrupt has decided
   // the state the interrupt handler shares (under lock_)
   uint32_t rx_frames_ = 0;
   uint32_t errors_ = 0;
@@ -141,8 +141,8 @@ class P4I2cTarget final : public Interface {
   uint32_t tx_loaded_ = 0;
   size_t tx_pos_ = 0;
   bool tx_stale_ = false;   // a preload went into an empty set while the bus was busy: reload when it is idle
-  bool stretch_held_ = false;
-  uint32_t stretch_since_ = 0;
+  [[maybe_unused]] bool stretch_held_ = false;
+  [[maybe_unused]] uint32_t stretch_since_ = 0;
 #if defined(OEP_HOST_FAKE_I2C_SLAVE)
   size_t host_nacked_ = 0;
 #endif

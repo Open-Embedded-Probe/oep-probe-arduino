@@ -75,7 +75,7 @@ struct DebugPort {
   bool rest_low = false;
   // oep-if-debug §2: after a close that was not a lost line the lines stay driven at the rest (holding), until the pins
   // are taken, the setting channel.{}.hold goes off, an idle / disable item lands on them, or the probe restarts (checkHold).
-  WireHold hold;
+  WireHold hold{};
   bool holding = false;
   uint8_t (*rest_setting)(const void *, uint16_t swclk) = nullptr;
   const void *rest_context = nullptr;

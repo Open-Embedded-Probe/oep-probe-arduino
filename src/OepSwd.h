@@ -75,7 +75,7 @@ struct SwdPort {
   bool io_driven = false;      // the lines are driven (from a wake on, until they are let go)
   bool rest_free = false;      // oep-if-debug §2: no answer since the last exchange - the lines free between exchanges
   // oep-if-debug §2: after a close that was not a lost line the lines stay driven at the rest (checkSwdHold ends it)
-  WireHold hold;
+  WireHold hold{};
   bool holding = false;
 };
 

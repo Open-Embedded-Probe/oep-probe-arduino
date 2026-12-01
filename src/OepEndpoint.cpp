@@ -813,7 +813,7 @@ Result Endpoint::planReleaseRequest(const uint8_t *payload, size_t length, uint8
     if (hit) fns[m++] = static_cast<uint16_t>(i + 1);
   }
   for (size_t k = 0; k < m; ++k)   // a track bound into a capture-group: the group's (oep-if-capture §4.1)
-    if (const uint16_t group = interfaces_[fns[k] - 1]->boundTo())
+    if (interfaces_[fns[k] - 1]->boundTo())
       return unavailable(out, capacity, reg::core::kUnavailableCauseBoundInGroup);
   if (m) planRelease(fns, m);   // m == 0 must not reach it: there an empty list means every fn
   return completed();

@@ -1,6 +1,14 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) Examples build with ch32rv 0.27.0 (was 0.8.0) and EspUsbDevice 3.4.0 (was 3.3.0; ESP32-P4's restart from the library no longer
+  panics about once in 300). The X035 profile's optimization is `opt=oz_saverestore` (0.27.0's name for -Oz, LTO, save-restore). The
+  sources build without warnings under 0.27.0's clang: the hold of DebugPort / SwdPort value-initialized, the GCC-only optimize pragma
+  guarded, fields only the ESP32 drivers use marked `[[maybe_unused]]`.
+- (JA) 例のビルドを ch32rv 0.27.0（0.8.0 から）と EspUsbDevice 3.4.0（3.3.0 から。ESP32-P4 でライブラリからの再起動が約 300 回に
+  1 回 panic していたのが直った）にした。X035 のプロファイルの最適化は `opt=oz_saverestore`（0.27.0 での -Oz・LTO・save-restore の名前）。
+  0.27.0 の clang で警告なしにビルドできるようにした: DebugPort / SwdPort の hold を値初期化、GCC だけの optimize の pragma を条件付きに、
+  ESP32 のドライバだけが使うフィールドに `[[maybe_unused]]`。
 
 ## 0.0.67
 - (EN) riscv-dm follows oep-spec 72d74e3 (other harts, debug §4): while a high-level op uses DATA0 / DATA1 the probe halts the module's
