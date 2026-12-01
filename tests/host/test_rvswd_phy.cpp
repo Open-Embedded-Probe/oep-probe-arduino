@@ -67,7 +67,7 @@ struct Target {
   std::set<int> bad_reads;
   int flip_every = 0;
   int ignore_wakes = 0;   // wakes the module sleeps through before one wakes it
-  // the long frame (a CH32V103: link-to-target#long-frame, E173): long_only answers nothing else; a write lands only
+  // the long frame (a CH32V103: link-to-target#long-frame): long_only answers nothing else; a write lands only
   // when the host's bit 83 is 0. long_seen: frames of 80 clocks or more any target met.
   bool long_only = false;
   // long_min_half: a V103 on its 8 MHz HSI (nothing in its flash) answers about a clock late at a faster half period

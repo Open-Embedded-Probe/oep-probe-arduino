@@ -433,8 +433,8 @@ void RvswdPhy::exchangeEnds(DmiPhy::Outcome outcome) {
 // debug interface: with it on every re-sync, the CH32L103's application restarted each
 // time the probe halted it - its SysTick read the same 8 ms however long we had waited
 // (2026-09-23). So only a cold bring-up wakes; re-syncing just rewrites the config. A CH32X035 is not reset by it:
-// neither the 100-clock burst nor 100-236 clocks with SWDIO held high or low set havereset there (wch-protocols
-// E170, 2026-09-26) - the reset is the L103's, so keep the wake off re-syncs for the parts that do it.
+// neither the 100-clock burst nor 100-236 clocks with SWDIO held high or low set havereset there - the reset is the
+// L103's, so keep the wake off re-syncs for the parts that do it.
 void RvswdPhy::configureBus(bool with_wake) {
   // The wake / configuration sequence goes out at T >= 500 ns and >= 1 / (2 x max_speed) - the slowest period - whatever
   // period the link runs at (oep-if-debug §3.1); the link goes back to its own period after it. A re-sync of a link
@@ -455,7 +455,7 @@ void RvswdPhy::configureBus(bool with_wake) {
   // communicate without it, and writes each one twice because once is not always enough.
   // The CH32X035 answered without it; the CH32L103 on the Pico's wiring did not halt
   // (2026-09-23), which is what sent us looking at what a known-good host does.
-  for (int i = 0; i < 2 && !long_; ++i) {   // not on the long frame: a WCH-Link does not write them to a V103 (E173)
+  for (int i = 0; i < 2 && !long_; ++i) {   // not on the long frame: a WCH-Link does not write them to a V103
     writeRaw(kDmShadowCfgr, kCfgr);
     writeRaw(kDmCfgr, kCfgr);
   }
@@ -604,7 +604,7 @@ void RvswdPhy::activate() {
   uint32_t control = 0;
   if (readRaw(kDmControl, control) && control != 0xffffffffu && (control & 1)) return;
   writeRaw(kDmControl, 1);
-  if (long_) {   // no CFGR on the long frame (configureBus); dmactive twice, as a WCH-LinkE writes it to a V103 (E173)
+  if (long_) {   // no CFGR on the long frame (configureBus); dmactive twice, as a WCH-LinkE writes it to a V103
     writeRaw(kDmControl, 1);
     return;
   }
@@ -620,7 +620,7 @@ void RvswdPhy::activate() {
 
 // A DMSTATUS that is a module's at the start of a connection: a found version and the reserved bits 31:23 zero (debug
 // spec 0.13). An idle or misframed line can read a known version by chance - a CH32V103 asked in the short frame reads
-// 0xfffffffe (E173) - and then the long frame is never tried.
+// 0xfffffffe - and then the long frame is never tried.
 static bool moduleAnswered(uint32_t dmstatus) { return dmVersionKnown(dmstatus) && (dmstatus >> 23) == 0; }
 
 // The writes allowed before the speed is verified, at the slowest period (oep-if-debug §1, §3): the wake and the
@@ -645,7 +645,7 @@ bool RvswdPhy::wakeModule(uint32_t &dmstatus) {
 // (askLong, retune).
 constexpr uint32_t kSlowerLongNs[] = {1000, 2000};
 
-// The long frame first, as a WCH-LinkE asks every part (link-to-target#long-frame, E173): a part on the short frame
+// The long frame first, as a WCH-LinkE asks every part (link-to-target#long-frame): a part on the short frame
 // answers none of it and takes no harm, while a CH32V103 that is active - from an earlier connection, ours or another
 // tool's - and is asked in the short frame answers every long frame after with status 2 (failed) until its power goes
 // (bench, 80f1b2d80a34 v103evt). Both lines high, no wake and no configuration pair (neither goes to a V103); a read of
@@ -885,7 +885,7 @@ bool RvswdPhy::retune() {
 // oep-if-debug §1: until the link speed is verified the probe writes only the wake / configuration sequence and
 // dmactive, at the slowest period (the one every target follows and the one the resets use), and the speed is chosen
 // by reads alone - a write garbled by a period the target cannot follow can land anywhere in the debug module. The
-// slowest period's reads are checked first (margin check E156 / E157: 1000 identical reads), then faster periods are
+// slowest period's reads are checked first (margin check: 1000 identical reads), then faster periods are
 // tried with DMSTATUS reads only; the fastest that passed must then pass the write check (writesLand) before it is
 // kept - otherwise the next slower one is proved the same way. When only the slowest period is left, its reads were
 // just checked: only the writes are. Each step starts only while the attach budget lasts (setDeadline).

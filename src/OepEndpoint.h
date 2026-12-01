@@ -361,7 +361,7 @@ class Endpoint {
     push_queue_ = bytes == 0 || bytes > bound ? bound : bytes;
   }
   // Flush the stream after each poll that wrote something: a buffered USB vendor interface sends a short frame only
-  // when flushed (E160). Off for streams that send by themselves (USB-Serial/JTAG, UART).
+  // when flushed. Off for streams that send by themselves (USB-Serial/JTAG, UART).
   void setFlushAfterBurst(bool on) { if (transport_count_) tr(0).flush_after_burst = on; }
   // A zero-copy path for an interface's data pushes (length-prefixed framing only). The interface builds
   // whole push frames itself, from its own task: directPush says whether it may send now (the lock holder subscribed

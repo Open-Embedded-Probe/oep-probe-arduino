@@ -12,7 +12,7 @@ constexpr uint32_t kSystemResetQuietMs = limits::kSystemResetQuietMs;   // oep-i
 constexpr uint32_t kDmWaitMs = limits::kDmWaitMs;   // one wait for DM state inside a high-level op (oep-if-debug §4)
 constexpr uint8_t kData0 = 0x04, kData1 = 0x05, kDmControl = 0x10, kDmStatus = 0x11, kDmHartInfo = 0x12,
                   kAbstractCs = 0x16, kCommand = 0x17, kAbstractAuto = 0x18, kProgBuf0 = 0x20;
-// E156 reader: lw s0,0(a1); lw s1,0(s0); addi s0,4; sw s1,0(a0); sw s0,0(a1); ebreak
+// The reader: lw s0,0(a1); lw s1,0(s0); addi s0,4; sw s1,0(a0); sw s0,0(a1); ebreak
 constexpr uint32_t kReader[] = {0x40044180, 0xc1040411, 0x9002c180};
 // Block writer (the reader turned round): lw s0,0(a1); lw s1,0(a0); sw s1,0(s0); addi s0,4; sw s0,0(a1); ebreak
 constexpr uint32_t kBlockWriter[] = {0x41044180, 0x0411c004, 0x9002c180};
@@ -547,7 +547,7 @@ bool Ch32Dm::keepGprs() {
 }
 
 // While still halted, before the mailbox (these go through DATA0). Four register writes with one completion check
-// (E156: an abstract command finishes within one DMI transaction), then each read back and compared, in one held
+// (an abstract command finishes within one DMI transaction), then each read back and compared, in one held
 // group: a write lost to a drop is written again. false: they could not be seen back (the link did not hold).
 bool Ch32Dm::giveGprs() {
   if (!gprs_kept_) return true;
@@ -625,7 +625,7 @@ bool Ch32Dm::halt() {
     for (int i = 0; i < 25 && (i == 0 || !waited()); ++i) {
       uint32_t status = 0;
       if (phy_.read(kDmStatus, status) && dmHalted(status) && statusConfirms([](uint32_t s) { return dmHalted(s); })) {
-        // Keep haltreq asserted while halted (E156/E157 ran this way; oep-if-debug §4 allows it). The hart changing
+        // Keep haltreq asserted while halted (oep-if-debug §4 allows it). The hart changing
         // state drops the DMI link on this part, and the first word of the first memory read after a halt came back as
         // the previous operation's leftover (2026-09-23): settleHalted starts the caller from a freshly brought-up bus.
         settleHalted(status & (3u << 18));
@@ -694,7 +694,7 @@ Ch32Dm::ResetReport Ch32Dm::reset(bool confirm) {
   // running, then letting go of the bus and attaching again (a wake burst each time) to release and to confirm it -
   // came through first time in only 9 of 20 resets on the CH32L103 and failed 5, while reset-halt + resume ran
   // 20 of 20 on the L103, the X035 and the V003 alike (2026-09-25). Stopping at the vector first also takes care of
-  // the X035's parked-at-vector resets (E158).
+  // the X035's parked-at-vector resets.
   // The procedure is redone at most limits::kResetRetries (1) times (this implementation's choice, oep-if-debug §4.3).
   //
   // A target may restart itself on its way out of the reset: a CH32V003 that boots through its bootloader (BOOT_MODE
@@ -820,7 +820,7 @@ bool Ch32Dm::readWords(uint32_t address, uint32_t *out, size_t words, uint8_t *c
     bool ok = true;
     uint32_t crc = 0xffffffffu;
     for (size_t i = 0; i < words; ++i) {
-      // E156: one program-buffer run finishes within one DMI transaction; no poll.
+      // One program-buffer run finishes within one DMI transaction; no poll.
       if (each && i) phy_.write(kCommand, 0x00240000);
       uint32_t word = 0;
       if (!phy_.read(kData0, word)) { ok = false; break; }
@@ -931,7 +931,7 @@ bool Ch32Dm::writeWordsFast(uint32_t address, const uint32_t *words, size_t coun
     if (ok && stored + 1 < count) {
       if (!no_autoexec_) autoOn();
       for (size_t i = stored + 1; ok && i < count; ++i) {
-        phy_.write(kData0, words[i]);   // E156: the run is over within this transaction
+        phy_.write(kData0, words[i]);   // the run is over within this transaction
         if (no_autoexec_) ok = waitAbstract() && (phy_.write(kCommand, 0x00240000), waitAbstract());
         ok = ok && phy_.read(kData1, next) && next == ranTo(i + 1);
       }

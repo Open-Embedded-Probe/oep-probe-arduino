@@ -3,7 +3,7 @@
 
 // Stream + zero-copy transport over an EspUsbDevice (3.x) vendor bulk interface: its borrowed IN transfers
 // (writeDirect) and its packets received in callback mode. One IN transfer is in flight at a time; the next is armed
-// from the completion callback, so a stream of full buffers runs gapless (wch-protocols E110 / E116 / E117). Results
+// from the completion callback, so a stream of full buffers runs gapless. Results
 // are written into one of two 64-aligned buffers and sent on flush(); they go before queued data. A result ends the
 // host's transfer (a zero-length packet after a whole number of packets); an interface's data does not. Up to
 // kInFlight transfers are handed to the library at once, so the next is armed as one completes; a library that takes

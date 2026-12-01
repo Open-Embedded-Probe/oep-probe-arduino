@@ -457,7 +457,7 @@ void firmwareSetup(const oep::FirmwareConfig &cfg) {
     oepAddBridge();
     if constexpr ((F & oep::kPortSpeed) != 0) oepAddPortSpeed();
   }   // and port_speed's choice
-  // Every channel genuinely Hi-Z until the host takes it (a pull on a target's USB line breaks its enumeration, E132).
+  // Every channel genuinely Hi-Z until the host takes it (a pull on a target's USB line breaks its enumeration).
   // Pins this chip's package uses itself (the PICO-D4's flash on GPIO16 / 17, a PSRAM): never a channel, never parked.
   const uint64_t unusable = oep::platformUnusablePins();
   pins.forbid(unusable);

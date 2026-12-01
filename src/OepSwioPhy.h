@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Open Embedded Probe
 
 // Single-wire SWIO physical layer for QingKe V2 (CH32V003) on the classic
-// ESP32, ported from the E123-E137 experiments: software bit timing with a
+// ESP32: software bit timing with a
 // cycle coefficient (8 = 262.5/862.5 ns, the closest to the WCH-LinkE's
 // 240/860 ns), read recharge pulses, DMCFGR/SHDWCFGR unlock at attach. Any
 // GPIO0-31 (begin, or usePins for host-chosen pins); the hot path keeps the

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Open Embedded Probe
 
 // RVSWD physical layer: push-pull SWDIO with explicit turnaround, per-session half-period margin
-// check, bounded retry on DMI parity failure. Backends: ESP32 dedicated GPIO (E151/E153/E156/E157), the classic
+// check, bounded retry on DMI parity failure. Backends: ESP32 dedicated GPIO, the classic
 // ESP32's GPIO registers (OepEspBitBang.h), RP2040 / RP2350 SIO (OepRp2BitBang.h) and a CH32's GPIO. Other architectures get a stub that reports
 // Unavailable, so the same services compile everywhere.
 #pragma once
@@ -16,7 +16,7 @@ namespace oep {
 class RvswdPhy final : public DmiPhy {
  public:
   // Takes the two pins into a dedicated-GPIO bundle (P4). pinMode / digitalWrite on either pin afterwards drops it
-  // from the bundle, and neither begin() again nor anything short of a chip reset brings it back (wch-protocols E170).
+  // from the bundle, and neither begin() again nor anything short of a chip reset brings it back.
   bool begin(int swdio, int swclk);
   bool usePins(int swdio, int swclk) override;   // begin() on another pair; the old one released
   // Drive the bus, write dmactive, and pick the smallest half period whose DMSTATUS reads are all parity-clean and
@@ -33,7 +33,7 @@ class RvswdPhy final : public DmiPhy {
   void park() override;
   void hold() override;   // driven at the rest: SWCLK low / SWDIO high with idle_clock low, both high otherwise
   bool attached() const override { return attached_; }
-  bool noAutoexec() const override { return long_; }   // the long frame's CH32V103 has no autoexec (E173)
+  bool noAutoexec() const override { return long_; }   // the long frame's CH32V103 has no autoexec
   // One cheap look for a debug module at this half period: drive the bus, set dmactive (unless DMCONTROL reads it set)
   // and read DMSTATUS once. For sweeping candidate pin pairs, where attach()'s margin check
   // (six half periods x 1000 reads) is far too slow to be a search step.

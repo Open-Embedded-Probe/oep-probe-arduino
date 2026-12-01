@@ -5,7 +5,7 @@
 // PARLIO RX. This implementation picks: one-shot, repeat and streaming, pushes events when subscribed. Triggers (one-shot
 // only): level or edge on a channel, with a pretrigger - the samples go through the repeat's DMA ring and the harvest task
 // looks for the condition as they come (a byte at a time, the channel's bits masked), then keeps the pretrigger from
-// the ring and fills the segment. Repeat (as wch-protocols E078): PARLIO fills a 64 KiB internal DMA ring by partial receive; the ISR
+// the ring and fills the segment. Repeat: PARLIO fills a 64 KiB internal DMA ring by partial receive; the ISR
 // queues each finished chunk; a harvest task on core 0 copies it into K segments in PSRAM before the ring comes round
 // again. Streaming uses the same segments, sends them as data pushes (role 0x06) and reuses a segment once it is sent;
 // with every segment unsent, new bytes are dropped and the stream position skips them (the host sees the jump).

@@ -25,7 +25,7 @@ constexpr int kCoefficient = 8;
 int gPin = -1;
 uint32_t gMask = 0;
 constexpr uint8_t kDmControl = 0x10, kDmCfgr = 0x7d, kDmShadowCfgr = 0x7e;
-constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen (E123)
+constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen
 portMUX_TYPE gMux = portMUX_INITIALIZER_UNLOCKED;
 constexpr int kRisePolls = 1000;   // a read frame's polls of GPIO.in for the line to come back high, all bits together
 // Before a frame: the wire taken (held until loop() comes round; waited for while a sampler window is exclusive), then
@@ -92,7 +92,7 @@ void IRAM_ATTR writeRaw(uint8_t address, uint32_t value, bool free_after = false
   if (free_after) outputOff(m);
   gWireGate.frameEnd();
   portEXIT_CRITICAL(&gMux);
-  delayMicroseconds(8);   // E135: LinkE frame gap median 6.7 us
+  delayMicroseconds(8);   // a WCH-LinkE's frame gap: median 6.7 us
 }
 
 void configureIo() {
@@ -132,7 +132,7 @@ bool SwioPhy::usePins(int swdio, int swclk) {
   return begin(swdio);
 }
 
-// IRAM like the E123-E137 originals: the coefficient-8 bit timing cannot afford flash-cache misses.
+// IRAM: the coefficient-8 bit timing cannot afford flash-cache misses.
 bool IRAM_ATTR SwioPhy::readRaw(uint8_t address, uint32_t &value) {
   waitWire();
   const uint32_t m = gMask;
@@ -254,7 +254,7 @@ int gPin = -1;
 uint32_t gOut = 0, gIn = 0;   // the bundles' channel masks (CSR bits)
 dedic_gpio_bundle_handle_t gOutBundle = nullptr, gInBundle = nullptr;
 constexpr uint8_t kDmControl = 0x10, kDmCfgr = 0x7d, kDmShadowCfgr = 0x7e;
-constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen (E123)
+constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen
 portMUX_TYPE gMux = portMUX_INITIALIZER_UNLOCKED;
 
 uint32_t cyclesFor(uint32_t ns, uint32_t mhz) { return (ns * mhz + 999) / 1000; }
@@ -345,7 +345,7 @@ void IRAM_ATTR writeRaw(uint8_t address, uint32_t value, bool free_after = false
   until(sendBits(m, tm, bits, 41, now()));
   if (free_after) outputOff(m);
   portEXIT_CRITICAL(&gMux);
-  delayMicroseconds(8);   // E135: LinkE frame gap median 6.7 us
+  delayMicroseconds(8);   // a WCH-LinkE's frame gap: median 6.7 us
 }
 
 void dropBundles() {
@@ -531,7 +531,7 @@ int gPin = -1;   // the channel
 ch32::Pin gIo;
 bool gDriven = false;   // configured: the line an output, high between frames
 constexpr uint8_t kDmControl = 0x10, kDmCfgr = 0x7d, kDmShadowCfgr = 0x7e;
-constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen (E123)
+constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen
 constexpr uint32_t kOutMode = CH32RV_GPIO_CFG_OUT_PP_10M, kInMode = CH32RV_GPIO_CFG_IN_PULL;
 constexpr uint32_t kTickHz = CH32RV_SYSTICK_V103 ? CH32RV_HCLK_HZ / 8u : CH32RV_HCLK_HZ;
 
@@ -660,7 +660,7 @@ void writeRaw(uint8_t address, uint32_t value, bool free_after = false) {
   frameWrite(tm, w, head, value);
   if (free_after) w.release();
   interrupts();
-  delayMicroseconds(8);   // E135: LinkE frame gap median 6.7 us
+  delayMicroseconds(8);   // a WCH-LinkE's frame gap: median 6.7 us
 }
 
 void configureIo() {   // driven high
@@ -782,7 +782,7 @@ int gPin = -1;
 uint32_t gMask = 0;
 bool gDriven = false;   // configured: the line an output, high between frames
 constexpr uint8_t kDmControl = 0x10, kDmCfgr = 0x7d, kDmShadowCfgr = 0x7e;
-constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen (E123)
+constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen
 
 uint32_t ticksFor(uint32_t ns) { return static_cast<uint32_t>((uint64_t{ns} * rp2040.f_cpu() + 999999999u) / 1000000000u); }
 // SysTick counts down: its distance from the reload, climbing, in 24 bits; a deadline is passed once the difference,
@@ -854,7 +854,7 @@ void __not_in_flash_func(writeRaw)(uint8_t address, uint32_t value, bool free_af
   until(sendBits(m, tm, bits, 41, now()));
   if (free_after) outputOff(m);
   restore_interrupts(saved);
-  delayMicroseconds(8);   // E135: LinkE frame gap median 6.7 us
+  delayMicroseconds(8);   // a WCH-LinkE's frame gap: median 6.7 us
 }
 
 void configureIo() {   // driven high, the pull-up kept (the line's while it is released)
@@ -1088,14 +1088,14 @@ void SwioPhy::reinit() {
 }
 
 // The wake / configuration sequence and dmactive (oep-if-debug §1 items 1 and 2, §3): the configuration pair twice -
-// E123: shadow first, before the DM answers - then dmactive only when DMCONTROL does not already read it set (that write
+// Shadow first, before the DM answers - then dmactive only when DMCONTROL does not already read it set (that write
 // clears haltreq: a target halted earlier would run again). The configuration read back says a module is there.
 bool SwioPhy::configureModule() {
   writeRaw(kDmShadowCfgr, kCfgr, rest_free_); writeRaw(kDmCfgr, kCfgr, rest_free_);
   writeRaw(kDmShadowCfgr, kCfgr, rest_free_); writeRaw(kDmCfgr, kCfgr, rest_free_);
   uint32_t control = 0;
   if (!(readRaw(kDmControl, control) && control != 0xffffffffu && (control & 1))) {
-    writeRaw(kDmControl, 1, rest_free_); writeRaw(kDmControl, 1, rest_free_);   // the two writes the E123 bring-up made
+    writeRaw(kDmControl, 1, rest_free_); writeRaw(kDmControl, 1, rest_free_);   // two writes, as the first bring-up that worked made them
   }
   uint32_t configuration = 0;
   const uint32_t started = micros();

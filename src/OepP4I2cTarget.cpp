@@ -63,7 +63,7 @@ void P4I2cTarget::planRelease() {
 }
 
 size_t P4I2cTarget::describe(uint8_t *out, size_t capacity) {
-  // Declared limits: 128-byte frames at 1 MHz (E148, and the two-board HIL with the peer P4 controller: framed 128 B
+  // Declared limits: 128-byte frames at 1 MHz (the two-board HIL with the peer P4 controller: framed 128 B
   // at 1 MHz 20/20 on 2026-09-22). The "lost tail bytes at 1 MHz" seen earlier were the peer's 256-byte HWCDC RX ring
   // truncating the 269-character FRAME command, not the slave.
   static const uint8_t kRoles[] = {kRoleSda, kRoleScl};
