@@ -20,7 +20,7 @@ class DmConsole {
   using MarkSink = void (*)(void *ctx, uint8_t kind, uint8_t detail);
   DmConsole(Ch32Dm &dm, DmiPhy &phy) : dm_(dm), phy_(phy) {}
   // Where the bytes from the target go (the v1 stream's buffer), and the marks the framing finds among them (a dmseq
-  // frame with TO: mark lost 4 after its payload, oep-if-common §1.3). Set before start().
+  // frame with D: mark lost, detail target_discard, before its payload, oep-if-console §2). Set before start().
   void setSink(Sink sink, void *ctx, MarkSink mark_sink = nullptr) { sink_ = sink; sink_ctx_ = ctx; mark_sink_ = mark_sink; }
   // Call from loop(). Collects at most one frame, and only while the target is attached and running: those two
   // registers are where abstract commands put their operands (oep-if-console §3: no read or write of DATA0 / DATA1 for

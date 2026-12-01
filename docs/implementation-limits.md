@@ -389,8 +389,9 @@ save then counts as absent (storage_state 0). A normal firmware write (arduino-c
 - slipped is shown only when really late samples (waits for interrupts or the peripheral bus, frames within a turn) land in
   the segment. No new frame enters the immediate window or the rest of the segment after the trigger.
 - Stopping console reads during the window does not break the specification's rule (console §3) (it does not set the read
-  interval). On the target side, SDI / DMDATA wait for the write during that time, and a dmseq target comes back within its long
-  wait (1 s or more).
+  interval). On the target side, SDI / DMDATA wait for the write during that time. A dmseq target does not wait: when reads stop
+  for more than 100 ms, it discards what is written meanwhile and shows it with D in its next data frame (the console's stream gets
+  a lost mark).
 - **The length of stopping interrupts is bounded by the clock**: one interrupts-off stretch (the immediate window, a search
   slice, the rest after the trigger) is bounded to at most 250 ms (`kOffNs`; the interrupt watchdog is 300 ms) by the clock
   (the cycle counter), not by the sample count. At fast rates late samples cannot be caught up, so frames within a turn,

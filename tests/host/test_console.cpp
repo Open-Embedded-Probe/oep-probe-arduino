@@ -460,19 +460,19 @@ int main() {
     CHECK(dm.writeDmi(0x10, 0x40000001) && !phy.halted);
   }
 
-  // ---- a dmseq frame accepted with TO set: mark lost 4 (the target's TO) right after its payload (common §1.3; none
-  // was attached) ----
+  // ---- a dmseq frame accepted with D set (the target discarded before it): mark lost, detail target_discard, right
+  // before its payload (console §2; none was attached) ----
   {
-    // the stream is synced on the SYN frame above (S 0): the next frame, S 1, A 0, TO, one byte 'x'
+    // the stream is synced on the SYN frame above (S 0): the next frame, S 1, A 0, D, one byte 'x'
     uint8_t f[3] = {uint8_t(0x80 | 0x40 | 0x20 | 1), 'x', 0};
     f[2] = crc8(f, 2);
     phy.data0 = f[0] | f[1] << 8 | uint32_t(f[2]) << 16;
     for (int i = 0; i < 3; ++i) { g_millis += 10; console.poll(); }
     const std::vector<MarkSeen> marks = marksOf(console, console.bindStreamNumber());
     CHECK(!marks.empty() && marks.back().kind == reg::common::kMarkKindLost &&
-          marks.back().detail == reg::target_console::kMarkDetailLostTargetTimeout);
+          marks.back().detail == reg::target_console::kMarkDetailLostTargetDiscard);
     const PositionStream *ps = console.bindStream();
-    CHECK(ps && !marks.empty() && marks.back().position == ps->end());   // after the 'x'
+    CHECK(ps && !marks.empty() && marks.back().position == ps->end() - 1);   // before the 'x'
     // the same frame read again (a duplicate) adds nothing
     const size_t count = marks.size();
     phy.data0 = f[0] | f[1] << 8 | uint32_t(f[2]) << 16;

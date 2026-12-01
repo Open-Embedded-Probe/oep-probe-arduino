@@ -294,11 +294,12 @@ void DmConsole::pollSeq() {
     ++seq_resyncs_;
   }
   if (s != seq_last_s_) {
-    for (uint8_t i = 0; i < n; ++i) push(b[1 + i]);
-    // TO: the target gave up waiting on this frame, and what it wrote after it until an answer came was discarded -
-    // mark lost 4 (the target's TO) where that output would have been (oep-if-common §1.3, dmseq "Timeout")
+    // D: the target discarded output since its last data frame got through (no host there, dmseq "Whether a host is
+    // there") - mark lost (detail target_discard) before this frame's payload, where that output would have been
+    // (oep-if-console §2)
     if ((w0 & 0x40u) && mark_sink_)
-      mark_sink_(sink_ctx_, v1::reg::common::kMarkKindLost, v1::reg::target_console::kMarkDetailLostTargetTimeout);
+      mark_sink_(sink_ctx_, v1::reg::common::kMarkKindLost, v1::reg::target_console::kMarkDetailLostTargetDiscard);
+    for (uint8_t i = 0; i < n; ++i) push(b[1 + i]);
     seq_last_s_ = s;
     seq_last_syn_ = syn;
   }

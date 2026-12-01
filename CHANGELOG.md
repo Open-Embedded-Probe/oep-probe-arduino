@@ -1,6 +1,12 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) dmseq follows oep-spec a950206 (the target never waits; status bit6 is D, the target discarded output): a frame with D gets the
+  lost mark (detail target_discard, the registry's new name for 0x40) before its payload, where the discarded output would have been;
+  it went after the payload as TO did.
+- (JA) dmseq を oep-spec a950206 に合わせた（target は待たない。status の bit6 は D、target が出力を捨てた）。D の付いたフレームには、
+  捨てた出力のあった所、つまり payload の前に lost の印（detail target_discard。0x40 の registry の新しい名前）を付ける。TO のときは
+  payload の後に付けていた。
 
 ## 0.0.64
 - (EN) Docs follow the current chips and client: ESP32-S3 in the chip lists, ADC pins, USB identities and use cases
