@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.66
 - (EN) dmseq follows oep-spec a950206 (the target never waits; status bit6 is D, the target discarded output): a frame with D gets the
   lost mark (detail target_discard, the registry's new name for 0x40) before its payload, where the discarded output would have been;
   it went after the payload as TO did.
