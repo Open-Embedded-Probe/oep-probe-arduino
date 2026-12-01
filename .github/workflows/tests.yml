@@ -36,8 +36,8 @@ jobs:
   host:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: Run offline tests in the locked pytest workspace
         run: uv run --project tests --locked pytest -c tests/pyproject.toml tests/unit tests/portable
 
@@ -46,7 +46,7 @@ jobs:
     outputs:
       builds: ${{ steps.matrix.outputs.builds }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: List every (example, profile) the release builds or checks
         id: matrix
         run: python3 tests/compile/test_profiles.py --matrix >> "$GITHUB_OUTPUT"
@@ -60,9 +60,9 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.builds) }}
     name: ${{ matrix.name }} (${{ matrix.profile }})
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: arduino/setup-arduino-cli@v2
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.arduino15

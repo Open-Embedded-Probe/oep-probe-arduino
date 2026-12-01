@@ -46,7 +46,7 @@ jobs:
       checks: ${{ steps.list.outputs.checks }}
     steps:
       - name: Checkout the default branch (the version the release committed)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -106,7 +106,7 @@ jobs:
     name: ${{ matrix.name }} (${{ matrix.profile }})
     steps:
       - name: Checkout the tag
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.tag }}
 
@@ -114,7 +114,7 @@ jobs:
         uses: arduino/setup-arduino-cli@v2
 
       - name: Restore the platform
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.arduino15
@@ -189,7 +189,7 @@ jobs:
 
       - name: Keep the firmware
         if: ${{ matrix.release }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.id }}
           path: firmware/
@@ -200,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Gather the firmware
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
           path: parts
@@ -244,7 +244,7 @@ jobs:
     name: ${{ matrix.name }} (${{ matrix.profile }})
     steps:
       - name: Checkout the tag
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.tag }}
 
@@ -252,7 +252,7 @@ jobs:
         uses: arduino/setup-arduino-cli@v2
 
       - name: Restore the platform
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.arduino15
@@ -327,7 +327,7 @@ jobs:
 
       - name: Keep the firmware
         if: ${{ matrix.release }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.id }}
           path: firmware/
