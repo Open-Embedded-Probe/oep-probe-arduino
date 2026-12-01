@@ -33,6 +33,8 @@ bool Ch32Dm::waitAbstract() {
 bool Ch32Dm::attach() {
   if (phy_.attached()) return true;
   if (!phy_.attach()) return false;
+  others_ = kOthersUnknown;   // a new link: the other harts counted again when first needed
+  others_stopped_ = 0;
   no_autoexec_ = phy_.noAutoexec();
   phy_.forgetRead();   // the PHY's own reads of its attach went before (readIs)
   // Leave the abstract-command block in a known state. A session that ended mid-sequence can leave autoexec armed
@@ -418,21 +420,107 @@ void Ch32Dm::selectHart0() {
 // Both are held groups (abstractauto is off: reading or writing DATA0 runs no command); each word is read twice
 // (readSure: a missed read gave the read before it - kept, then written back over the target's word) and giveMailbox
 // reads them back.
+// The harts besides hart 0, counted the first time a connection keeps the mailbox: hartsel k counts when it sticks and
+// DMSTATUS does not say allnonexistent for it - and only on a module that does say it for a hartsel past the last. A
+// CH32H417 says it at hartsel 2 (one other hart, its V5F); a CH32V103 keeps any hartsel and never says it, and the other
+// CH32 modules keep none: no other hart, nothing touched (2026-12-01). hartsel goes back to 0 before the group's look.
+bool Ch32Dm::countOthers() {
+  uint8_t found = 0;
+  bool said = false, read = true;
+  for (uint8_t k = 1; k <= kMaxOtherHarts + 1; ++k) {
+    uint32_t control = 0, status = 0;
+    phy_.write(kDmControl, (static_cast<uint32_t>(k) << 16) | 1u);
+    if (!readSure(kDmControl, control)) { read = false; break; }
+    if (((control >> 16) & 0x3ffu) != k) break;            // hartsel does not reach k
+    if (!readStatusSure(status)) { read = false; break; }
+    if (status & (1u << 15)) { said = true; break; }        // allnonexistent
+    found = k;
+  }
+  phy_.write(kDmControl, 0x00000001);
+  if (!read) return false;
+  others_ = said && found <= kMaxOtherHarts ? found : 0;
+  return true;
+}
+
+// Each other hart that runs, halted (haltreq on its hartsel, allhalted waited for limits::kDmWaitMs, haltreq lowered);
+// one already halted is not the probe's and is left as it is. false: one did not halt (those halted are run again).
+bool Ch32Dm::haltOthers() {
+  if (others_ == kOthersUnknown && !held([&] { return countOthers(); })) return false;
+  for (uint8_t k = 1; k <= others_; ++k) {
+    const uint32_t sel = static_cast<uint32_t>(k) << 16;
+    uint32_t status = 0;
+    phy_.write(kDmControl, sel | 1u);
+    if (!readStatusSure(status)) { phy_.write(kDmControl, 1u); resumeOthers(); return false; }
+    if (status & (1u << 9)) continue;                        // allhalted: stopped by someone else, left alone
+    bool stopped = false;
+    const uint32_t started = millis();
+    uint32_t relinked_us = micros();
+    do {   // hartsel written again before every look: a relink may have left it 0 (hart 0's DMSTATUS taken for hart k's)
+      if (micros() - relinked_us >= kRelinkUs) { relink(); relinked_us = micros(); }
+      phy_.write(kDmControl, sel | 0x80000001u);
+      if (!moduleStatus(status)) { relink(); relinked_us = micros(); continue; }
+      stopped = dmHalted(status) && statusConfirms([](uint32_t s) { return dmHalted(s); });
+    } while (!stopped && millis() - started < kDmWaitMs);
+    phy_.write(kDmControl, sel | 1u);                        // haltreq lowered (stays halted)
+    phy_.write(kDmControl, 1u);
+    if (!stopped) { steady(); resumeOthers(); return false; }
+    others_stopped_ |= static_cast<uint8_t>(1u << k);
+  }
+  phy_.write(kDmControl, 1u);
+  if (others_stopped_) steady();                             // a change of hart state may drop the CH32's link
+  return true;
+}
+
+// The harts haltOthers stopped, run again (one resumereq each, allresumeack waited for); hartsel 0 after. false: one
+// did not resume.
+bool Ch32Dm::resumeOthers() {
+  if (!others_stopped_) return true;
+  bool ok = true;
+  for (uint8_t k = 1; k <= kMaxOtherHarts; ++k) {
+    if (!(others_stopped_ & (1u << k))) continue;
+    const uint32_t sel = static_cast<uint32_t>(k) << 16;
+    phy_.write(kDmControl, sel | 1u);
+    phy_.write(kDmControl, sel | 0x40000001u);               // resumereq, once
+    bool resumed = false;
+    const uint32_t started = millis();
+    uint32_t relinked_us = micros();
+    do {   // hartsel written again before every look (without resumereq: it is not asked twice)
+      uint32_t status = 0;
+      if (micros() - relinked_us >= kRelinkUs) { relink(); relinked_us = micros(); }
+      phy_.write(kDmControl, sel | 1u);
+      if (!moduleStatus(status)) { relink(); relinked_us = micros(); continue; }
+      auto left = [](uint32_t s) { return (s & (1u << 17)) || ((s & (1u << 11)) && !(s & (1u << 9))); };
+      resumed = left(status) && statusConfirms(left);
+    } while (!resumed && millis() - started < kDmWaitMs);
+    phy_.write(kDmControl, sel | 1u);
+    ok = resumed && ok;
+  }
+  others_stopped_ = 0;
+  phy_.write(kDmControl, 1u);
+  steady();
+  return ok;
+}
+
+// The mailbox kept: the other harts halted first (they would write it under the op), then DATA0 / DATA1 read.
 bool Ch32Dm::keepMailbox() {
   if (kept_) return true;
+  if (!haltOthers()) return false;
   kept_ = held([&] { return readSure(kData0, kept0_) && readSure(kData1, kept1_); });
+  if (!kept_) resumeOthers();
   return kept_;
 }
 
+// The mailbox given back - DATA1, DATA0 written and read back - and then the other harts run again.
 bool Ch32Dm::giveMailbox() {
   if (!kept_) return true;
   kept_ = false;
-  return held([&] {
+  const bool back = held([&] {
     if (!autoOffSure()) return false;   // a DATA0 write with autoexec on would run the last command on it
     phy_.write(kData1, kept1_);   // the order the target writes them in (dmseq: DATA1 before DATA0)
     phy_.write(kData0, kept0_);
     return readIs(kData1, kept1_) && readIs(kData0, kept0_);   // the values written, read back (readIs)
   });
+  return resumeOthers() && back;
 }
 
 bool Ch32Dm::readDpc(uint32_t &dpc) {
@@ -1070,6 +1158,7 @@ bool Ch32Dm::resetHalt(uint32_t &dpc) {
   // the slowest period and tune the link again once the hart has stopped. A DMSTATUS without version 2 or 3 is noise.
   phy_.useSafeSpeed();
   kept_ = gprs_kept_ = false;              // the target starts over: nothing of before is wanted back
+  others_stopped_ = 0;                     // the other harts started over too: not run again by the probe
   // The system reset first (oep-if-debug §4.3: the peripherals back to their reset values as well). ndmreset alone
   // restarts the hart and leaves them as the last image set them: a CH32V103 started a new image with the old one's
   // SysTick and USART1 running and trapped on its first interrupt's mret (bench, 80f1b2d80a34 v103evt: an upload
@@ -1172,6 +1261,7 @@ bool Ch32Dm::attachUnderReset(void (*hold)(void *), void (*release)(void *), voi
   dpc = 0;
   halted_ = false;
   kept_ = gprs_kept_ = false;              // the target starts over
+  others_stopped_ = 0;                     // the other harts started over too: not run again by the probe
   hold(ctx);
   delay(hold_ms);
   // Bring the link up while the target is held (it may or may not answer yet), queue the halt request, then let

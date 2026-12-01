@@ -1,6 +1,16 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) riscv-dm follows oep-spec 72d74e3 (other harts, debug §4): while a high-level op uses DATA0 / DATA1 the probe halts the module's
+  other harts that run and runs them again once the mailbox is back. A CH32H417 sketch on the V5F with SerialDMSeq re-placed its frame
+  under the probe's abstract commands on the V3F; the block op's cleanup then failed and the connection closed (the host's next request
+  got no_resource). The other harts are counted once a connection: hartsel k that sticks and is not allnonexistent, on a module that says
+  allnonexistent past the last (a CH32V103 keeps any hartsel and never says it: nothing touched).
+- (JA) riscv-dm を oep-spec 72d74e3（ほかの hart、debug §4）に合わせた。高水準の op が DATA0 / DATA1 を使う間、DM の走っているほかの
+  hart を止め、郵便受けを戻した後に走らせ直す。CH32H417 の V5F で SerialDMSeq を使うスケッチが、V3F へのプローブの抽象コマンドの
+  最中にフレームを置き直し、block op の後始末が失敗して接続が閉じていた（host の次の要求は no_resource）。ほかの hart は接続ごとに
+  1 回数える: hartsel k が残り allnonexistent でないもの。最後の次で allnonexistent を言う DM だけ（CH32V103 はどの hartsel も残し、
+  一度も言わないので触らない）。
 
 ## 0.0.66
 - (EN) dmseq follows oep-spec a950206 (the target never waits; status bit6 is D, the target discarded output): a frame with D gets the

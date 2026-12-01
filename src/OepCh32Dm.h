@@ -150,6 +150,15 @@ class Ch32Dm {
   bool halted_ = false;
   bool kept_ = false;
   uint32_t kept0_ = 0, kept1_ = 0;
+  // The module's harts besides hart 0 (oep-if-debug §4 "other harts"): while the mailbox is kept, those that ran are
+  // halted - their code (a console's mechanism) would write DATA0 / DATA1 under the op's abstract commands - and run
+  // again once it is given back. Counted once a connection; others_stopped_: bit k, hart k halted by the probe.
+  static constexpr uint8_t kMaxOtherHarts = 7, kOthersUnknown = 0xff;
+  uint8_t others_ = kOthersUnknown;
+  uint8_t others_stopped_ = 0;
+  bool countOthers();
+  bool haltOthers();
+  bool resumeOthers();
   // s0, s1, a0, a1 as the target had them: kept by a block op before it uses them and written back (read back and
   // compared) before it returns.
   bool gprs_kept_ = false;
