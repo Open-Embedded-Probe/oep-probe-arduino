@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.68
 - (EN) Examples build with ch32rv 0.27.0 (was 0.8.0) and EspUsbDevice 3.4.0 (was 3.3.0; ESP32-P4's restart from the library no longer
   panics about once in 300). The X035 profile's optimization is `opt=oz_saverestore` (0.27.0's name for -Oz, LTO, save-restore). The
   sources build without warnings under 0.27.0's clang: the hold of DebugPort / SwdPort value-initialized, the GCC-only optimize pragma
