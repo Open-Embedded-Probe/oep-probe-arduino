@@ -9,6 +9,16 @@
   1 回 panic していたのが直った）にした。X035 のプロファイルの最適化は `opt=oz_saverestore`（0.27.0 での -Oz・LTO・save-restore の名前）。
   0.27.0 の clang で警告なしにビルドできるようにした: DebugPort / SwdPort の hold を値初期化、GCC だけの optimize の pragma を条件付きに、
   ESP32 のドライバだけが使うフィールドに `[[maybe_unused]]`。
+- (EN) riscv-dm's read_block and write_block wait for a program-buffer run that is still busy at the next DATA0 access (cmderr 1):
+  they took every run as over within one DMI transaction, and a load that is slower - a CH32V203's flash past its zero-wait part
+  with HCLK at 4 MHz - answered fault in every try. The pass is done again with each run started by its command and waited for,
+  and so are the connection's later block ops; write_block goes on from the words already stored (DATA1 counts them). Host test
+  on a fake module with slow loads; a CH32V203C8T6 with HCLK at 4 MHz reads 0x08032000 and writes RAM.
+- (JA) riscv-dm の read_block と write_block は、次の DATA0 のアクセスの時にまだ busy の progbuf の実行（cmderr 1）を待つ
+  ようにした。どの実行も 1 回の DMI のやり取りのうちに終わるとしていたので、遅い読み込み（HCLK 4 MHz の CH32V203 で zero-wait の外の
+  flash）は毎回 fault だった。その回は、実行を 1 回ずつコマンドで起こして待つ形でやり直し、その接続の後のブロック操作もそうする。
+  write_block は書けた語の続きから進める（DATA1 が数える）。遅い読み込みのある偽のモジュールでのホスト試験。HCLK 4 MHz の
+  CH32V203C8T6 で 0x08032000 の読み出しと RAM への書き込みが通る。
 
 ## 0.0.67
 - (EN) riscv-dm follows oep-spec 72d74e3 (other harts, debug §4): while a high-level op uses DATA0 / DATA1 the probe halts the module's

@@ -36,6 +36,7 @@ bool Ch32Dm::attach() {
   others_ = kOthersUnknown;   // a new link: the other harts counted again when first needed
   others_stopped_ = 0;
   no_autoexec_ = phy_.noAutoexec();
+  slow_runs_ = false;
   phy_.forgetRead();   // the PHY's own reads of its attach went before (readIs)
   // Leave the abstract-command block in a known state. A session that ended mid-sequence can leave autoexec armed
   // on DATA0 or a sticky cmderr behind (2026-09-23).
@@ -814,14 +815,18 @@ bool Ch32Dm::readWords(uint32_t address, uint32_t *out, size_t words, uint8_t *c
   for (int attempt = 0; attempt < (twice ? 6 : 3) && !done; ++attempt) {
     if (!held([&] { return loadBlock(kReader, sizeof kReader / sizeof kReader[0], address); })) break;
     const uint32_t revives = phy_.revives();   // a revive inside the run is a drop met there (as in a held group)
-    const bool each = no_autoexec_;   // a run by its command for every word, no look-ahead
+    const bool wait = slow_runs_;     // each run waited for (a slow load seen in this connection)
+    const bool each = no_autoexec_ || wait;   // a run by its command for every word, no look-ahead
     if (!each) autoOn();
     phy_.write(kCommand, 0x00240000);  // first run
     bool ok = true;
+    uint8_t wait_err = 0;
     uint32_t crc = 0xffffffffu;
     for (size_t i = 0; i < words; ++i) {
-      // One program-buffer run finishes within one DMI transaction; no poll.
+      // A program-buffer run usually finishes within one DMI transaction: no poll. A slow one (cmderr 1 below) has
+      // each run waited for from then on.
       if (each && i) phy_.write(kCommand, 0x00240000);
+      if (wait && !waitAbstract()) { wait_err = cmderr_; ok = false; break; }
       uint32_t word = 0;
       if (!phy_.read(kData0, word)) { ok = false; break; }
       if (!checking) out[i] = word;
@@ -837,6 +842,10 @@ bool Ch32Dm::readWords(uint32_t address, uint32_t *out, size_t words, uint8_t *c
       err = (cs >> 8) & 7;
       break;
     }
+    if (!err) err = wait_err;   // waitAbstract cleared what it saw
+    // A run still busy at the next DATA0 read (cmderr 1): the load did not end within one DMI transaction. The pass
+    // is done again, and every later block op of this connection, with each run waited for.
+    if (err == 1) slow_runs_ = true;
     // autoexec off and seen off (a lost write left it on under the reads and writes of DATA0 that follow)
     const bool off = autoOffSure();
     if (err) phy_.write(kAbstractCs, 0x700);
@@ -928,11 +937,12 @@ bool Ch32Dm::writeWordsFast(uint32_t address, const uint32_t *words, size_t coun
     phy_.write(kCommand, 0x00240000);  // run the writer for this word (also arms autoexec's command)
     uint32_t next = 0;
     bool ok = waitAbstract() && phy_.read(kData1, next) && next == ranTo(stored + 1);
+    const bool each = no_autoexec_ || slow_runs_;   // a run by its command, waited for (no autoexec, or a slow run seen)
     if (ok && stored + 1 < count) {
-      if (!no_autoexec_) autoOn();
+      if (!each) autoOn();
       for (size_t i = stored + 1; ok && i < count; ++i) {
-        phy_.write(kData0, words[i]);   // the run is over within this transaction
-        if (no_autoexec_) ok = waitAbstract() && (phy_.write(kCommand, 0x00240000), waitAbstract());
+        phy_.write(kData0, words[i]);   // the run is over within this transaction (each: waited for)
+        if (each) ok = waitAbstract() && (phy_.write(kCommand, 0x00240000), waitAbstract());
         ok = ok && phy_.read(kData1, next) && next == ranTo(i + 1);
       }
       ok = ok && waitAbstract();
@@ -955,6 +965,10 @@ bool Ch32Dm::writeWordsFast(uint32_t address, const uint32_t *words, size_t coun
     stored = (next - address) / 4u;
     if ((cs >> 8) & 7) err = static_cast<uint8_t>((cs >> 8) & 7);
     if (err) phy_.write(kAbstractCs, 0x700);
+    if (err == 1) {   // a run still busy at the next DATA0 write (ignored by the module: DATA1 counts what went in)
+      slow_runs_ = true;   // the rest, and later block ops, run by command and waited for
+      err = 0;
+    }
     if (err && err != 6 && stored < count) {   // the writer faulted (cmderr 3: the store's exception) - not a drop
       cmderr_ = err;
       fault = true;
@@ -1269,6 +1283,7 @@ bool Ch32Dm::attachUnderReset(void (*hold)(void *), void (*release)(void *), voi
   relink();
   phy_.attach();
   no_autoexec_ = phy_.noAutoexec();
+  slow_runs_ = false;
   phy_.forgetRead();
   // The part comes out of reset on its default clock: a speed tuned earlier to a sketch's raised clock garbles the
   // halt requests below and the hart runs into its image (2026-09-24, CH32L103: 2 in 10 stopped mid-sketch after a

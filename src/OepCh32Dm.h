@@ -169,6 +169,11 @@ class Ch32Dm {
   // The module runs no command on a DATA0 access with abstractauto set (a CH32V103's): the block reader and writer run
   // their program once a word by its command instead. Set at attach from the link (DmiPhy::noAutoexec).
   bool no_autoexec_ = false;
+  // A program-buffer run seen still busy at the next DATA0 access (cmderr 1) in this connection: the block reader and
+  // writer then run their program once a word by its command and wait for each run (waitAbstract). A load from a slow
+  // place does not end within one DMI transaction - a CH32V203's flash past its zero-wait part with HCLK at 4 MHz.
+  // Cleared at attach.
+  bool slow_runs_ = false;
   bool auto_on_ = true;     // ABSTRACTAUTO may be set: autoOff() writes 0 only then (a block op's fixed cost is DMI round trips)
   // ABSTRACTAUTO seen 0 in this op (two reads agreeing) and not written since but with 0: autoOffSure() has nothing to
   // look at again. Only a write sets it - the probe's own, inside an op (autoOn, giveAuto); a lost write leaves it as

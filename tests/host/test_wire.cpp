@@ -111,7 +111,25 @@ class FakePhy final : public DmiPhy {
   uint32_t mstatus = 0;
   bool mpp_fixed = false;
   std::map<uint32_t, uint32_t> mem;
+  // slow_from: a program-buffer run whose load or store reaches memory at or past it (and below 0x20000000: flash) stays
+  // busy for slow_accesses more DMI accesses - a CH32V203's flash past its zero-wait part with HCLK low. While busy,
+  // ABSTRACTCS says busy, and a command or a DATA0 / DATA1 access sets cmderr 1 and is not done (no autoexec run);
+  // the run's DATA0 / DATA1 show once it is over. busy_hits counts those accesses.
+  uint32_t slow_from = 0;
+  int slow_accesses = 0, busy_left = 0, busy_hits = 0;
+  uint32_t pending0 = 0, pending1 = 0, touched = 0;
+  bool busyHit() { if (busy_left <= 0) return false; if (!cmderr) cmderr = 1; ++busy_hits; return true; }
   void execute(uint32_t command) {
+    if (busyHit()) return;                                  // a command while the last run is busy: not run
+    const uint32_t before0 = data0, before1 = data1;
+    touched = 0;
+    executeNow(command);
+    if (slow_from && touched >= slow_from && touched < 0x20000000u) {   // the run's results show when it is over
+      pending0 = data0; pending1 = data1; data0 = before0; data1 = before1;
+      busy_left = slow_accesses;
+    }
+  }
+  void executeNow(uint32_t command) {
     if (cmderr) return;                                     // sticky: nothing runs until cleared
     if (!halted) { cmderr = 4; return; }                    // halt / resume: not halted
     const uint16_t regno = command & 0xffff;
@@ -140,7 +158,10 @@ class FakePhy final : public DmiPhy {
   uint32_t fault_store = 0;         // a store to this address faults (cmderr 3), nothing stored (0: none)
   std::map<uint32_t, int> stores;   // the hart's stores to memory, by address (a register with side effects - a flash
                                     // key register - takes each write as one: written twice is not written once)
-  uint32_t load(uint32_t a) { return a == 0xe0000380u ? data0 : a == 0xe0000384u ? data1 : mem[a]; }
+  uint32_t load(uint32_t a) {
+    if (a != 0xe0000380u && a != 0xe0000384u) touched = a;
+    return a == 0xe0000380u ? data0 : a == 0xe0000384u ? data1 : mem[a];
+  }
   // the target's power goes at the first abstract command after this many memory stores (the block op's cleanup: the
   // words stored and seen, then the line answers nothing)
   int gone_after_stores = -1;
@@ -149,6 +170,7 @@ class FakePhy final : public DmiPhy {
     if (a == 0xe0000380u) data0 = v;
     else if (a == 0xe0000384u) data1 = v;
     else {
+      touched = a;
       if ((a >> 16) != 0x2000u) ++stray_stores;
       mem[a] = v;
       ++stores[a];
@@ -179,6 +201,7 @@ class FakePhy final : public DmiPhy {
     return true;
   }
   bool countAccess() {
+    if (busy_left > 0 && --busy_left == 0) { data0 = pending0; data1 = pending1; }   // the slow run is over
     if (reset_quiet_us && micros() - reset_resumed_us < reset_quiet_us) ++accesses_in_reset;
     ++accesses;
     if (pending_drop_access >= 0 && pending_drop_access-- == 0) { dropped = true; dropped_at_us = micros(); }
@@ -252,6 +275,7 @@ class FakePhy final : public DmiPhy {
       while (retryLeft()) { g_millis += 1; spentRetrying(1000); ++retry_reads; }
       return false;
     }
+    if (model_block && (address == 0x04 || address == 0x05) && busyHit()) { value = 0xbad0bad0u; last_read = value; return true; }
     switch (address) {
       case 0x04: value = data0; break;
       case 0x05: value = data1; break;
@@ -262,7 +286,7 @@ class FakePhy final : public DmiPhy {
         break;
       case 0x12: value = 0x0002'1000u | 0x380; break;   // HARTINFO: DATA0 at 0x380 (memory-mapped), datacount 2
       case 0x7f: value = target_id; break;              // the WCH target id (wch_dmi_7f)
-      case 0x16: value = 2 | ((model_block ? cmderr : abstract_cmderr) << 8); break;   // ABSTRACTCS: datacount 2, cmderr
+      case 0x16: value = 2 | ((model_block ? cmderr : abstract_cmderr) << 8) | (busy_left > 0 ? 1u << 12 : 0); break;   // ABSTRACTCS: datacount 2, cmderr, busy
       case 0x18: value = abstractauto; break;
       default: value = address >= 0x20 && address < 0x28 ? progbuf[address - 0x20] : 0; break;   // the program buffer
     }
@@ -282,6 +306,7 @@ class FakePhy final : public DmiPhy {
       return;
     }
     if (model_block) {
+      if ((address == 0x04 || address == 0x05) && busyHit()) return;
       if (address == 0x04) { data0 = value; if (abstractauto & 1) { ++autoexec_runs; execute(last_command); } return; }
       if (address == 0x05) { data1 = value; return; }
       if (address == 0x16) { if (value & 0x700) cmderr = 0; return; }
@@ -1075,6 +1100,72 @@ int main() {
     r = call(wire_fixed, WireRvswd::kOpDetach, detachRequest(fixed.number), out);
     CHECK(ok(r) && !fixed.connected);
     phy.model_block = phy.drop_on_change = phy.drop_loses_writes = phy.drop_stale = phy.dropped = false;
+    phy.halted = false;
+  }
+
+  // ---- a slow load: a program-buffer run that does not end within one DMI transaction (a CH32V203's flash past its
+  // zero-wait part with HCLK at 4 MHz). read_block took every run as over at the next DATA0 read and answered fault
+  // (cmderr 1) in every try; it now does the pass again with each run waited for, and so does every later block op of
+  // the connection - write_block too ----
+  {
+    phy.halted = false;
+    phy.model_block = true;
+    phy.abstractauto = phy.cmderr = 0;
+    phy.mem.clear();
+    phy.slow_from = 0x08030000u;
+    phy.slow_accesses = 3;
+    phy.busy_hits = 0;
+    Result r = call(wire_fixed, WireRvswd::kOpAttach, attachRequest(1), out);
+    CHECK(ok(r) && phy.halted && fixed.connected);
+    const Bytes conn = {uint8_t(fixed.number), uint8_t(fixed.number >> 8), uint8_t(fixed.number >> 16), uint8_t(fixed.number >> 24)};
+    for (uint32_t k = 1; k < 32; ++k) phy.gpr[k] = 0x11110000u + k;
+    for (uint32_t i = 0; i < 16; ++i) { phy.mem[0x08032000u + 4 * i] = 0xf1a50000u + i; phy.mem[0x08000000u + 4 * i] = 0x0ea70000u + i; }
+    auto readBlock = [&](uint32_t address, uint16_t n) {
+      return call(riscv, TargetRiscvDm::kOpReadBlock, {conn[0], conn[1], conn[2], conn[3], uint8_t(address), uint8_t(address >> 8),
+                                                        uint8_t(address >> 16), uint8_t(address >> 24), uint8_t(n), uint8_t(n >> 8)}, out);
+    };
+    auto words = [&](uint32_t first, uint16_t n) {
+      if (out.size() != 3u + 4u * n || out[2] != kStatusOk) return false;
+      for (uint16_t i = 0; i < n; ++i) {
+        const uint32_t w = out[3 + 4 * i] | (out[4 + 4 * i] << 8) | (out[5 + 4 * i] << 16) | (uint32_t(out[6 + 4 * i]) << 24);
+        if (w != first + i) return false;
+      }
+      return true;
+    };
+    r = readBlock(0x08000000u, 16);   // the zero-wait part: no slow run, no busy access
+    CHECK(ok(r) && words(0x0ea70000u, 16) && phy.busy_hits == 0);
+    r = readBlock(0x08032000u, 16);   // past it: one pass meets the busy run, then each run waited for
+    CHECK(ok(r) && words(0xf1a50000u, 16) && phy.busy_hits > 0);
+    const int hits = phy.busy_hits;
+    r = readBlock(0x08032000u, 16);   // the connection's later block ops wait from the start
+    CHECK(ok(r) && words(0xf1a50000u, 16) && phy.busy_hits == hits);
+    Bytes req = conn;
+    for (int b = 0; b < 4; ++b) req.push_back(uint8_t(0x08033000u >> (8 * b)));
+    req.insert(req.end(), {4, 0});
+    for (uint32_t i = 0; i < 4; ++i) for (int b = 0; b < 4; ++b) req.push_back(uint8_t((0x5a5a0000u + i) >> (8 * b)));
+    r = call(riscv, TargetRiscvDm::kOpWriteBlock, req, out);
+    CHECK(ok(r) && out.size() == 3 && out[2] == kStatusOk && phy.busy_hits == hits);
+    for (uint32_t i = 0; i < 4; ++i) CHECK(phy.mem[0x08033000u + 4 * i] == 0x5a5a0000u + i);
+    for (uint32_t k = 1; k < 32; ++k) CHECK(phy.gpr[k] == 0x11110000u + k);
+    r = call(wire_fixed, WireRvswd::kOpDetach, detachRequest(fixed.number), out);
+    CHECK(ok(r) && !fixed.connected);
+    // a write_block that meets the slow run first (a new connection: not known slow yet) goes on from the words stored
+    r = call(wire_fixed, WireRvswd::kOpAttach, attachRequest(1), out);
+    CHECK(ok(r) && fixed.connected);
+    const Bytes conn2 = {uint8_t(fixed.number), uint8_t(fixed.number >> 8), uint8_t(fixed.number >> 16), uint8_t(fixed.number >> 24)};
+    req = conn2;
+    for (int b = 0; b < 4; ++b) req.push_back(uint8_t(0x08034000u >> (8 * b)));
+    req.insert(req.end(), {8, 0});
+    for (uint32_t i = 0; i < 8; ++i) for (int b = 0; b < 4; ++b) req.push_back(uint8_t((0x6b6b0000u + i) >> (8 * b)));
+    r = call(riscv, TargetRiscvDm::kOpWriteBlock, req, out);
+    CHECK(ok(r) && out.size() == 3 && out[0] == 8 && out[2] == kStatusOk);
+    for (uint32_t i = 0; i < 8; ++i) CHECK(phy.mem[0x08034000u + 4 * i] == 0x6b6b0000u + i);
+    CHECK(phy.stores[0x08034000u] == 1 && phy.stores[0x0803401cu] == 1);   // each word stored once
+    r = call(wire_fixed, WireRvswd::kOpDetach, detachRequest(fixed.number), out);
+    CHECK(ok(r) && !fixed.connected);
+    phy.slow_from = 0;
+    phy.slow_accesses = 0;
+    phy.model_block = false;
     phy.halted = false;
   }
 
