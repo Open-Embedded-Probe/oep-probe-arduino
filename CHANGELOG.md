@@ -1,6 +1,10 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) Firmware builds with ch32rv 0.32.0 (was 0.27.0) for the CH32X035 / CH32V307 / CH32H417 profiles; the P4 UART bridge
+  oneshot with EspUsbDevice 3.4.0 (was 3.3.0), as the examples. The ESP32 core stays at 3.3.13.
+- (JA) ファームウェアの CH32X035 / CH32V307 / CH32H417 のプロファイルを ch32rv 0.32.0（0.27.0 から）に、P4 の UART ブリッジの
+  oneshot を例と同じ EspUsbDevice 3.4.0（3.3.0 から）にした。ESP32 のコアは 3.3.13 のまま。
 
 ## 0.0.68
 - (EN) Examples build with ch32rv 0.27.0 (was 0.8.0) and EspUsbDevice 3.4.0 (was 3.3.0; ESP32-P4's restart from the library no longer
