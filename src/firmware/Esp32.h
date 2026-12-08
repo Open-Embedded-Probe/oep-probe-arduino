@@ -134,7 +134,6 @@ static constexpr uint64_t kReserved = ((1ull << 40) - 1) & ~kChannels;
 // GPIO34-39: inputs only, no internal pulls (0xf0 << 32 here was GPIO36-39 only: 34 / 35 were offered to I2C SDA / SCL,
 // UART TX, SPI MISO and attach's reset, and a plan putting SDA / SCL on them was taken, then configure failed)
 static constexpr uint64_t kInputOnly = oep::kEsp32InputOnlyPins;
-static constexpr uint64_t kSwioChoice = kChannels & 0xffffffffull;   // SwioPhy drives GPIO0-31
 static constexpr uint16_t kUnset = 0xfffe;                           // no pin chosen yet
 
 static oep::PinTable pins(kChannels);
@@ -192,7 +191,7 @@ struct SwioParts {
   oep::WireRvswd wire{port, 0, "oep.wire.swio"};
   oep::TargetRiscvDm riscvDm{port, 0};
   explicit SwioParts(uint64_t unusable) {
-    port.pin_choice = kSwioChoice & ~unusable;
+    port.pin_choice = kChannels & ~unusable & ~kInputOnly;
     port.pins = &pins;
     port.reset_allowed = kChannels & ~unusable & ~kInputOnly;   // attach's reset TLV: the channel the host names (no default), nobody holding it
   }

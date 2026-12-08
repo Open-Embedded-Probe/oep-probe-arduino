@@ -1,6 +1,14 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) Classic ESP32: the one-wire SWIO takes GPIO32 and GPIO33 too (its pin_choice was GPIO0-31; RVSWD and SWD already
+  took them). SwioPhy drives either register bank (GPIO0-31, GPIO32-39), each frame built for its bank, so the bit timing is
+  the same instructions on both. On the bench's classic ESP32: a scan with no target on GPIO32 puts as many edges on the
+  line as one on GPIO4 (counted by a CH32V003's timer on the wired pin), and SWIO on GPIO16 attaches and reads as before.
+- (JA) classic ESP32 の 1 線 SWIO で GPIO32 と GPIO33 も選べるようにした（pin_choice が GPIO0-31 だった。RVSWD と SWD は前から
+  選べた）。SwioPhy はどちらのレジスタの組（GPIO0-31、GPIO32-39）でも動かし、フレームは組ごとに作るので、ビットの時間はどちらも
+  同じ命令の並び。ベンチの classic ESP32 で、相手のいない GPIO32 での走査が GPIO4 での走査と同じ数のエッジを線に出す（つながった
+  ピンで CH32V003 のタイマーが数えた）ことと、GPIO16 の SWIO が前と同じく接続して読めることを確かめた。
 - (EN) Firmware builds with ch32rv 0.32.0 (was 0.27.0) for the CH32X035 / CH32V307 / CH32H417 profiles; the P4 UART bridge
   oneshot with EspUsbDevice 3.4.0 (was 3.3.0), as the examples. The ESP32 core stays at 3.3.13.
 - (JA) ファームウェアの CH32X035 / CH32V307 / CH32H417 のプロファイルを ch32rv 0.32.0（0.27.0 から）に、P4 の UART ブリッジの

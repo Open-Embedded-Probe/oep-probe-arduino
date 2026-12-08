@@ -19,11 +19,12 @@
 namespace oep {
 namespace {
 constexpr int kCoefficient = 8;
-// The pin (GPIO0-31: one out / enable register) as a mask. The hot paths read it once into a local, so it sits in a
-// register like the compile-time constant it replaced and the cycle-counted timing is the same (not yet measured on
-// hardware, 2026-09-30).
+// The pin as a mask in its bank's registers: GPIO0-31 (out / enable / in) or GPIO32-33 (out1 / enable1 / in1; 34-39 are
+// inputs only). The hot paths read the mask once into a local and each frame is built for its bank at compile time
+// (Bank0 / Bank1 below), so a register store is the same one instruction on either bank and the bit timing is the same.
 int gPin = -1;
 uint32_t gMask = 0;
+bool gBank1 = false;
 constexpr uint8_t kDmControl = 0x10, kDmCfgr = 0x7d, kDmShadowCfgr = 0x7e;
 constexpr uint32_t kCfgr = 0x5aa50400;   // key + outen
 portMUX_TYPE gMux = portMUX_INITIALIZER_UNLOCKED;
@@ -39,38 +40,50 @@ inline void IRAM_ATTR waitWire() {
   gWireGate.frameBegin();
 }
 
-inline void IRAM_ATTR waitCycles(int count) {
+#define OEP_HOT inline __attribute__((always_inline))
+OEP_HOT void waitCycles(int count) {
   asm volatile("1: addi %[n], %[n], -1\n   bbci %[n], 31, 1b\n" : [n] "+r"(count));
 }
-inline void IRAM_ATTR low(uint32_t m) { GPIO.out_w1tc = m; }
-inline void IRAM_ATTR high(uint32_t m) { GPIO.out_w1ts = m; }
-inline void IRAM_ATTR outputOn(uint32_t m) { GPIO.enable_w1ts = m; }
-inline void IRAM_ATTR outputOff(uint32_t m) { GPIO.enable_w1tc = m; }
-inline void IRAM_ATTR sendOne(uint32_t m) { low(m); waitCycles(kCoefficient); high(m); waitCycles(kCoefficient); }
-inline void IRAM_ATTR sendZero(uint32_t m) { low(m); waitCycles(kCoefficient * 4); high(m); waitCycles(kCoefficient); }
+// A bank's registers. Everything below that touches the pin is inlined into the IRAM frame functions, once per bank.
+struct Bank0 {
+  static OEP_HOT void low(uint32_t m) { GPIO.out_w1tc = m; }
+  static OEP_HOT void high(uint32_t m) { GPIO.out_w1ts = m; }
+  static OEP_HOT void outputOn(uint32_t m) { GPIO.enable_w1ts = m; }
+  static OEP_HOT void outputOff(uint32_t m) { GPIO.enable_w1tc = m; }
+  static OEP_HOT uint32_t in() { return GPIO.in; }
+};
+struct Bank1 {
+  static OEP_HOT void low(uint32_t m) { GPIO.out1_w1tc.val = m; }
+  static OEP_HOT void high(uint32_t m) { GPIO.out1_w1ts.val = m; }
+  static OEP_HOT void outputOn(uint32_t m) { GPIO.enable1_w1ts.val = m; }
+  static OEP_HOT void outputOff(uint32_t m) { GPIO.enable1_w1tc.val = m; }
+  static OEP_HOT uint32_t in() { return GPIO.in1.val; }
+};
+template <class B> OEP_HOT void sendOne(uint32_t m) { B::low(m); waitCycles(kCoefficient); B::high(m); waitCycles(kCoefficient); }
+template <class B> OEP_HOT void sendZero(uint32_t m) { B::low(m); waitCycles(kCoefficient * 4); B::high(m); waitCycles(kCoefficient); }
 
 // Read one bit: drive the low start, release, recharge the line high, sample. A slow
 // rise (the target holding a zero) gets a second recharge; 2 = the line never came back.
 // rise_polls: the frame's polls left for the line to come back high (kRisePolls a frame, not a bit: interrupts are off
 // for the whole frame, and a line rising slowly at every bit kept them off 32 x 1000 polls).
-inline int IRAM_ATTR readBit(uint32_t m, int &rise_polls) {
-  low(m);
+template <class B> OEP_HOT int readBit(uint32_t m, int &rise_polls) {
+  B::low(m);
   waitCycles(kCoefficient);
-  outputOff(m);
-  high(m);
+  B::outputOff(m);
+  B::high(m);
   waitCycles(kCoefficient / 2);
-  outputOn(m);
-  outputOff(m);
+  B::outputOn(m);
+  B::outputOff(m);
   waitCycles(kCoefficient / 2);
-  const int sampled = (GPIO.in & m) != 0;
+  const int sampled = (B::in() & m) != 0;
   if (!sampled) {
     waitCycles(kCoefficient * 2);
-    outputOn(m);
-    outputOff(m);
+    B::outputOn(m);
+    B::outputOff(m);
   }
   do {   // one poll always (a frame's polls spent leave a bit whose line is already high to be read)
-    if (GPIO.in & m) {
-      outputOn(m);
+    if (B::in() & m) {
+      B::outputOn(m);
       waitCycles(kCoefficient / 2);
       return sampled;
     }
@@ -79,20 +92,60 @@ inline int IRAM_ATTR readBit(uint32_t m, int &rise_polls) {
 }
 
 // free_after: the wire does not answer (oep-if-debug §2, §3.2) - the line released to its pull-up once the frame is out.
-void IRAM_ATTR writeRaw(uint8_t address, uint32_t value, bool free_after = false) {
+template <class B> OEP_HOT void writeFrame(uint8_t address, uint32_t value, bool free_after) {
   waitWire();
   const uint32_t m = gMask;
   portENTER_CRITICAL(&gMux);
-  high(m);
-  outputOn(m);
-  sendOne(m);
-  for (uint8_t mask = 0x40; mask; mask >>= 1) (address & mask) ? sendOne(m) : sendZero(m);
-  sendOne(m);
-  for (uint32_t mask = 0x80000000u; mask; mask >>= 1) (value & mask) ? sendOne(m) : sendZero(m);
-  if (free_after) outputOff(m);
+  B::high(m);
+  B::outputOn(m);
+  sendOne<B>(m);
+  for (uint8_t mask = 0x40; mask; mask >>= 1) (address & mask) ? sendOne<B>(m) : sendZero<B>(m);
+  sendOne<B>(m);
+  for (uint32_t mask = 0x80000000u; mask; mask >>= 1) (value & mask) ? sendOne<B>(m) : sendZero<B>(m);
+  if (free_after) B::outputOff(m);
   gWireGate.frameEnd();
   portEXIT_CRITICAL(&gMux);
   delayMicroseconds(8);   // a WCH-LinkE's frame gap: median 6.7 us
+}
+void IRAM_ATTR writeRaw(uint8_t address, uint32_t value, bool free_after = false) {
+  if (gBank1) writeFrame<Bank1>(address, value, free_after);
+  else writeFrame<Bank0>(address, value, free_after);
+}
+
+// A read frame: false when the line never came back (rest_free set); otherwise the 32 bits and rest_free by the outcome.
+template <class B> OEP_HOT bool readFrame(uint8_t address, uint32_t &value, bool &rest_free) {
+  waitWire();
+  const uint32_t m = gMask;
+  uint32_t result = 0;
+  int rise_polls = kRisePolls;
+  portENTER_CRITICAL(&gMux);
+  B::high(m);
+  B::outputOn(m);
+  sendOne<B>(m);
+  for (uint8_t mask = 0x40; mask; mask >>= 1) (address & mask) ? sendOne<B>(m) : sendZero<B>(m);
+  sendZero<B>(m);
+  for (int bit = 0; bit < 32; ++bit) {
+    result <<= 1;
+    const int decoded = readBit<B>(m, rise_polls);
+    if (decoded == 2) {   // no answer: released to the pull-up until a read answers (oep-if-debug §2, §3.2)
+      B::outputOff(m);
+      gWireGate.frameEnd();
+      portEXIT_CRITICAL(&gMux);
+      rest_free = true;
+      delayMicroseconds(8);
+      return false;
+    }
+    result |= decoded;
+  }
+  const DmiPhy::Outcome outcome = DmiPhy::outcomeOf(address, true, result);
+  if (outcome == DmiPhy::kAnswered) rest_free = false;
+  else if (outcome == DmiPhy::kNoAnswer) rest_free = true;   // a DMSTATUS of all ones: the line, no module
+  if (rest_free) B::outputOff(m);
+  gWireGate.frameEnd();
+  portEXIT_CRITICAL(&gMux);
+  delayMicroseconds(8);
+  value = result;
+  return true;
 }
 
 void configureIo() {
@@ -111,15 +164,16 @@ void configureIo() {
 #define OEP_SWIO_DRIVE_CAP GPIO_DRIVE_CAP_0
 #endif
   gpio_set_drive_capability(static_cast<gpio_num_t>(gPin), OEP_SWIO_DRIVE_CAP);
-  high(gMask);
-  outputOn(gMask);
+  if (gBank1) { Bank1::high(gMask); Bank1::outputOn(gMask); }
+  else { Bank0::high(gMask); Bank0::outputOn(gMask); }
 }
 }  // namespace
 
 bool SwioPhy::begin(int swio) {
-  if (swio < 0 || swio > 31) return false;   // GPIO0-31 (one register; 34-39 are inputs only anyway)
+  if (swio < 0 || swio > 33) return false;   // GPIO0-33 (34-39 are inputs only)
   gPin = swio;
-  gMask = 1u << swio;
+  gBank1 = swio >= 32;
+  gMask = 1u << (swio & 31);
   pinMode(gPin, INPUT);   // free until a connection takes it (oep-core §8), the same as after a release; attach pulls it up
   ready_ = true;
   return true;
@@ -127,45 +181,14 @@ bool SwioPhy::begin(int swio) {
 
 bool SwioPhy::usePins(int swdio, int swclk) {
   if (swdio == gPin && swclk < 0) return true;
-  if (attached_ || swclk >= 0 || swdio < 0 || swdio > 31) return false;
+  if (attached_ || swclk >= 0 || swdio < 0 || swdio > 33) return false;
   if (gPin >= 0) pinMode(gPin, INPUT);   // the old pin Hi-Z, without the pull-up it had
   return begin(swdio);
 }
 
 // IRAM: the coefficient-8 bit timing cannot afford flash-cache misses.
 bool IRAM_ATTR SwioPhy::readRaw(uint8_t address, uint32_t &value) {
-  waitWire();
-  const uint32_t m = gMask;
-  uint32_t result = 0;
-  int rise_polls = kRisePolls;
-  portENTER_CRITICAL(&gMux);
-  high(m);
-  outputOn(m);
-  sendOne(m);
-  for (uint8_t mask = 0x40; mask; mask >>= 1) (address & mask) ? sendOne(m) : sendZero(m);
-  sendZero(m);
-  for (int bit = 0; bit < 32; ++bit) {
-    result <<= 1;
-    const int decoded = readBit(m, rise_polls);
-    if (decoded == 2) {   // no answer: released to the pull-up until a read answers (oep-if-debug §2, §3.2)
-      outputOff(m);
-      gWireGate.frameEnd();
-      portEXIT_CRITICAL(&gMux);
-      rest_free_ = true;
-      delayMicroseconds(8);
-      return false;
-    }
-    result |= decoded;
-  }
-  const DmiPhy::Outcome outcome = DmiPhy::outcomeOf(address, true, result);
-  if (outcome == DmiPhy::kAnswered) rest_free_ = false;
-  else if (outcome == DmiPhy::kNoAnswer) rest_free_ = true;   // a DMSTATUS of all ones: the line, no module
-  if (rest_free_) outputOff(m);
-  gWireGate.frameEnd();
-  portEXIT_CRITICAL(&gMux);
-  delayMicroseconds(8);
-  value = result;
-  return true;
+  return gBank1 ? readFrame<Bank1>(address, value, rest_free_) : readFrame<Bank0>(address, value, rest_free_);
 }
 
 bool SwioPhy::readWire(uint8_t address, uint32_t &value) {
@@ -214,6 +237,7 @@ void SwioPhy::backgroundDone() {}
 void SwioPhy::backgroundSent() { gWireGate.endTurn(); }
 
 }  // namespace oep
+#undef OEP_HOT
 
 #elif defined(OEP_SWIO_DEDIC)
 #include <driver/dedic_gpio.h>

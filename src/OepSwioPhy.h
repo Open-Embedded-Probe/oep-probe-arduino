@@ -5,8 +5,9 @@
 // ESP32: software bit timing with a
 // cycle coefficient (8 = 262.5/862.5 ns, the closest to the WCH-LinkE's
 // 240/860 ns), read recharge pulses, DMCFGR/SHDWCFGR unlock at attach. Any
-// GPIO0-31 (begin, or usePins for host-chosen pins); the hot path keeps the
-// pin's mask in a register. The ESP32-P4 has the same frames on the CPU's
+// output GPIO, 0-33 (begin, or usePins for host-chosen pins); the hot path keeps
+// the pin's mask in a register, each frame built for its register bank (0-31,
+// 32-33). The ESP32-P4 has the same frames on the CPU's
 // dedicated GPIO, timed in nanoseconds against the cycle counter (any
 // GPIO0-54); a WCH CH32 (ArduinoCore-CH32RV) and an RP2 (GPIO0-29) the same
 // against SysTick (any channel). Other architectures get a stub.
@@ -25,7 +26,7 @@ namespace oep {
 
 class SwioPhy final : public DmiPhy {
  public:
-  bool begin(int swio);   // GPIO0-31 (ESP32-P4: 0-54; a CH32: a channel, 0-63; an RP2: 0-29)
+  bool begin(int swio);   // GPIO0-33 (ESP32-P4: 0-54; a CH32: a channel, 0-63; an RP2: 0-29)
   bool usePins(int swdio, int swclk) override;   // swclk -1: one wire
   bool uncheckedReads() const override { return true; }   // no parity (oep-if-debug §3.2)
   void hold() override;   // the line driven high, its rest (oep-if-debug §2, §3.2)
