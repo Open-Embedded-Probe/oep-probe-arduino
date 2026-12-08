@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.69
 - (EN) Classic ESP32: the one-wire SWIO takes GPIO32 and GPIO33 too (its pin_choice was GPIO0-31; RVSWD and SWD already
   took them). SwioPhy drives either register bank (GPIO0-31, GPIO32-39), each frame built for its bank, so the bit timing is
   the same instructions on both. On the bench's classic ESP32: a scan with no target on GPIO32 puts as many edges on the
