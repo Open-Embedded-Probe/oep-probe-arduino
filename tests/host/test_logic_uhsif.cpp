@@ -402,10 +402,43 @@ static void testEightBit() {
   CHECK(same);
 }
 
+// Two runs out at once: while the host has the first, the next poll queues the second (the link does not idle from a
+// run's end to the next poll); a third waits for one to come back. The stream reads in order all the same.
+static void testTwoRunsOut() {
+  Rig rig;
+  CHECK(rig.setup(100000000, 4096 + 64));
+  const size_t bytes = rig.logic.hostBufferBytes();
+  const uint32_t run = rig.logic.hostBuffers() / 4;   // a run's most buffers
+  CHECK(run >= 1);
+  CHECK(ok(rig.op(cap::kOpStart)));
+  const uint32_t generation = getU32(rig.out.data());
+  CH32RVUhsif &u = rig.logic.hostUhsif();
+  u.hostWrite(bytes / 2, pattern);   // one buffer: the stream's first header alone, then the run (a frame open)
+  rig.logic.poll();
+  rig.direct.giveBack();
+  u.hostWrite(2 * run * bytes / 2, pattern);   // two runs' buffers finished (half the ring: none dropped as behind)
+  rig.logic.poll();
+  CHECK(rig.direct.held.size() == 1);   // the first run
+  rig.logic.poll();
+  CHECK(rig.direct.held.size() == 2);   // the second, the first not back yet
+  u.hostWrite(bytes / 2, pattern);
+  rig.logic.poll();
+  CHECK(rig.direct.held.size() == 2);   // no third: the next buffer waits for a run to come back
+  for (int i = 0; i < 6; ++i) { rig.direct.giveBack(); rig.logic.poll(); }
+  CHECK(ok(rig.op(cap::kOpStop)));
+  for (int i = 0; i < 4; ++i) { rig.logic.poll(); rig.direct.giveBack(); }
+  std::vector<Frame> frames;
+  size_t rest = 0, jumps = 0;
+  const bool parsed = parse(rig.direct.all(), frames, &rest);
+  CHECK(parsed && rest == 0 && frames.size() == 2 * run + 2);
+  CHECK(frameContent(frames, generation, bytes, &jumps) && jumps == 0);
+}
+
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   testRates();
   testStream();
+  testTwoRunsOut();
   testBehindAndOverwritten();
   testEightBit();
   printf("logic-uhsif: %d checks, %d failures\n", checks, failures);

@@ -280,7 +280,7 @@ void H41xLogicCapture::putTail(uint8_t *t, uint32_t b) {
 // before the first (the open frame's tail, then this one's header) when a frame is open, else from the data after the
 // header went alone. The run's last frame stays open. Results waiting: the open frame is closed instead.
 void H41xLogicCapture::sendRun() {
-  if (run_out_ || head_out_ || tail_out_) return;
+  if (run_out_ >= kRunsOut || head_out_ || tail_out_) return;
   DirectTransport *t = endpoint_.direct();
   uint16_t fn = 0, min_bytes = 0;
   uint32_t max_delay = 0;
@@ -289,8 +289,8 @@ void H41xLogicCapture::sendRun() {
     // results would wait for its end for ever: a header that went alone gets its buffer, then the open frame its tail
     if (head_sent_) {
       if (run_out_ || head_out_ || tail_out_ || !t || !t->queueDataOpen(slot(next_), buffer_bytes_, runDone, this)) return;
-      run_first_ = next_;
-      run_out_ = frame_open_ = true;
+      runQueued(next_);
+      frame_open_ = true;
       head_sent_ = false;
       tail_of_ = next_++;
     }
@@ -324,8 +324,7 @@ void H41xLogicCapture::sendRun() {
   }
   const uint8_t *to = slot(end - 1) + buffer_bytes_;
   if (!t->queueDataOpen(from, static_cast<size_t>(to - from), runDone, this)) return;   // again at the next poll
-  run_first_ = next_;
-  run_out_ = true;
+  runQueued(next_);
   frame_open_ = true;
   head_sent_ = false;
   tail_of_ = end - 1;
@@ -334,10 +333,12 @@ void H41xLogicCapture::sendRun() {
 
 void H41xLogicCapture::runDone(void *context, const uint8_t *) {
   auto *self = static_cast<H41xLogicCapture *>(context);
-  self->run_out_ = false;
+  const uint32_t first = self->run_firsts_[self->run_head_];   // runs end in the order they went
+  self->run_head_ = (self->run_head_ + 1) % kRunsOut;
+  if (self->run_out_ && --self->run_out_) self->run_first_ = self->run_firsts_[self->run_head_];
   // the writer back on the run's first buffer while it went out: what the host got from there on is not this run's
-  if (self->running_ && self->finishedNow() >= self->run_first_ + self->buffers_ && !self->overwritten_++)
-    self->lost_first_ = self->run_first_;
+  if (self->running_ && self->finishedNow() >= first + self->buffers_ && !self->overwritten_++)
+    self->lost_first_ = first;
 }
 
 void H41xLogicCapture::headDone(void *context, const uint8_t *) { static_cast<H41xLogicCapture *>(context)->head_out_ = false; }
@@ -467,6 +468,7 @@ Result H41xLogicCapture::handle(uint8_t op, const uint8_t *p, size_t n, uint8_t 
       if (capacity < 4) return failed();
       halt();
       finished_ = next_ = run_first_ = 0;
+      run_out_ = run_head_ = 0;
       head_sent_ = paused_ = false;
       epoch_b_ = 0;
       epoch_pos_ = 0;

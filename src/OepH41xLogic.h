@@ -115,8 +115,18 @@ class H41xLogicCapture final : public Interface {
   // buffers by number since the start (buffer b is ring slot b % buffers_, stream position b x buffer_bytes_)
   uint32_t finished_ = 0;        // the UHSIF finished these
   uint32_t next_ = 0;            // the next to send
-  uint32_t run_first_ = 0;      // the run out's first buffer
-  bool run_out_ = false, head_out_ = false, tail_out_ = false;
+  // Runs out at once: two, so the link does not idle from a run's end until the next poll queues another (16 x 200
+  // MS/s on a WeAct LA V2: 39-74 % of the samples kept with one, 94 % with two; three no better, and worse at 8 x 200)
+  static constexpr uint8_t kRunsOut = 2;
+  uint32_t run_first_ = 0;       // the oldest run out's first buffer
+  uint32_t run_firsts_[kRunsOut] = {};   // the runs out's first buffers, oldest at run_head_
+  uint8_t run_out_ = 0, run_head_ = 0;   // how many runs are out
+  bool head_out_ = false, tail_out_ = false;
+  void runQueued(uint32_t first) {
+    run_firsts_[(run_head_ + run_out_) % kRunsOut] = first;
+    if (!run_out_) run_first_ = first;
+    ++run_out_;
+  }
   bool frame_open_ = false;      // the last frame sent still needs its tail (at the next run's start, or alone)
   bool head_sent_ = false;       // next_'s header went alone (no frame open before it)
   uint32_t tail_of_ = 0;         // the open frame's buffer

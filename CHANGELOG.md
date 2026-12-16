@@ -1,6 +1,13 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) H41x logic (UHSIF): two runs of buffers go out at once, so the link no longer idles from a run's end until the next
+  poll queues another. On a WeAct Logic Analyzer V2 at 16 x 200 MS/s (about 402 MB/s with the frames, past what the
+  chip's USBSS bulk IN carries) the probe keeps about 94 % of the samples, was 39-74 %; 8 x 200 and 16 x 100 MS/s stay
+  lossless.
+- (JA) H41x のロジック（UHSIF）で、バッファの並びを 2 つ同時に送るようにした。並びが終わってから次の poll が次を積むまで、リンクが
+  空かなくなる。WeAct Logic Analyzer V2 の 16 本 x 200 MS/s（フレームを含め約 402 MB/s。チップの USBSS の bulk IN が運べる量を超える）
+  で、残るサンプルが約 94 %（前は 39〜74 %）。8 本 x 200 MS/s と 16 本 x 100 MS/s は欠落なしのまま。
 - (EN) H41x logic (UHSIF): a buffer and the 64-byte gap before it are a whole number of 1024-byte SuperSpeed packets
   (16320 bytes a buffer, was 16384). A run of buffers ended on a short packet, which ends the host's transfer: one transfer
   and callback a run, and the host fell behind. On a WeAct Logic Analyzer V2 (CH32H417) at 200 MS/s x 8 the probe now
