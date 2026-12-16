@@ -1,6 +1,12 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) CH32: a build with the USB CDC port (oep::kCdc) comes up as the OEP probe (1209:4F45, its product name and unit id).
+  The CDC port was begun before the firmware started the USB device, and the core's begin() starts the device itself on the
+  core's own descriptors when it has not started yet (1209:0001); the port is now only made there, before the device starts.
+- (JA) CH32 で USB CDC の口（oep::kCdc）を入れたビルドが OEP の probe（1209:4F45、その製品名と unit id）として出るようにした。
+  ファームウェアが USB の device を始める前に CDC の口を begin していて、コアの begin() は device がまだ始まっていなければ
+  コア自身の記述子で始めてしまう（1209:0001）。口はそこでは作るだけにし、device を始める前に置く。
 
 ## 0.0.69
 - (EN) Classic ESP32: the one-wire SWIO takes GPIO32 and GPIO33 too (its pin_choice was GPIO0-31; RVSWD and SWD already

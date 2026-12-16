@@ -244,7 +244,9 @@ static CH32RVUsbDeviceCdcSerial &cdc() {
 }
 
 void oepAddCdc() {
-  cdc().begin(115200);   // before USBDevice.begin: its interface is laid out with the vendor one
+  // made before USBDevice.begin (its interface laid out with the vendor one), not begun: the core's begin() starts the
+  // device itself, on the core's own descriptors, when it has not started yet
+  cdc();
   afterUsb.add([] {   // its interface number, once laid out
     static uint8_t rx[oep::cobsFrameMax(512) + 8];   // the encoded candidate (transports §1)
     endpoint.addTransport(cdc(), rx, sizeof rx, oep::Endpoint::kUsbCdc, cdc().interfaceNumber(), true);
