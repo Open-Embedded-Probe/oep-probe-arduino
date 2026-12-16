@@ -220,7 +220,9 @@ static void testStream() {
   const size_t frame = 4096 + 64;
   CHECK(rig.setup(100000000, frame));
   const size_t bytes = rig.logic.hostBufferBytes();
-  CHECK(bytes == 4096);   // the host's frame less a frame's own 64 bytes (length, header, tail), whole 64s
+  // the host's frame less a frame's own 64 bytes (length, header, tail), whole 64s (4096), then a buffer and its 64-byte
+  // gap a whole number of 1024-byte SuperSpeed packets
+  CHECK(bytes == 4032);
   uint32_t data_rate = 0;
   CHECK(ok(rig.op(cap::kOpStart)));
   const uint32_t generation = getU32(rig.out.data());
@@ -385,7 +387,8 @@ static void testEightBit() {
   CHECK(ok(rig.op(cap::kOpStart)));
   const uint32_t generation = getU32(rig.out.data());
   CH32RVUhsif &u = rig.logic.hostUhsif();
-  for (int i = 0; i < 6; ++i) { u.hostWrite(4096, pattern); rig.logic.poll(); rig.direct.giveBack(); }
+  const size_t bytes = rig.logic.hostBufferBytes();
+  for (int i = 0; i < 6; ++i) { u.hostWrite(bytes, pattern); rig.logic.poll(); rig.direct.giveBack(); }
   CHECK(ok(rig.op(cap::kOpStop)));
   for (int i = 0; i < 4; ++i) { rig.logic.poll(); rig.direct.giveBack(); }
   std::vector<Frame> frames;
@@ -393,7 +396,7 @@ static void testEightBit() {
   CHECK(parse(rig.direct.all(), frames, &rest) && rest == 0 && frames.size() == 6);
   bool same = true;
   for (const Frame &f : frames) {
-    same = same && f.generation == generation && f.samples == 4096 && f.data.size() == 4096;
+    same = same && f.generation == generation && f.samples == bytes && f.data.size() == bytes;
     for (size_t k = 0; k < f.data.size() && same; ++k) same = f.data[k] == static_cast<uint8_t>(pattern(f.position + k));
   }
   CHECK(same);

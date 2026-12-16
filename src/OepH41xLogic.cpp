@@ -138,7 +138,11 @@ size_t H41xLogicCapture::bufferBytesFor(size_t max_frame) const {
   const size_t over = 2 + (kHead - 2) + kTail;
   if (max_frame <= over + 64) return 0;
   size_t b = (max_frame - over) / 64 * 64;
-  return b > kMaxBufferBytes ? kMaxBufferBytes : b;
+  if (b > kMaxBufferBytes) b = kMaxBufferBytes;
+  // a buffer and its gap a whole number of SuperSpeed packets (1024 bytes): a run from a gap ends on a full packet, so
+  // the host's transfers fill instead of ending at every run (a short packet: one host transfer and callback a run)
+  if (b + kGapBytes >= 1024) b = (b + kGapBytes) / 1024 * 1024 - kGapBytes;
+  return b;
 }
 
 // Buffers the UHSIF finished: each thread's bytes since the start (bytesWritten wraps at 2^32, ~20 s a thread at

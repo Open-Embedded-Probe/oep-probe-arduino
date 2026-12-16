@@ -1,6 +1,14 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) H41x logic (UHSIF): a buffer and the 64-byte gap before it are a whole number of 1024-byte SuperSpeed packets
+  (16320 bytes a buffer, was 16384). A run of buffers ended on a short packet, which ends the host's transfer: one transfer
+  and callback a run, and the host fell behind. On a WeAct Logic Analyzer V2 (CH32H417) at 200 MS/s x 8 the probe now
+  sends the whole stream when the host keeps up; before, 15-30 % of it was dropped.
+- (JA) H41x のロジック（UHSIF）で、バッファとその前の 64 バイトの隙間を 1024 バイトの SuperSpeed パケットの整数倍にした（バッファ
+  16320 バイト、前は 16384）。バッファの並びが短いパケットで終わり、それでホストの転送が終わっていた（並び 1 つに転送とコールバック
+  1 つ）ので、ホストが追いつかなかった。WeAct Logic Analyzer V2（CH32H417）で 200 MS/s x 8 本のとき、ホストが追いつけば probe は
+  全部を送る。前は 15〜30 % を落としていた。
 - (EN) CH32: a build with the USB CDC port (oep::kCdc) comes up as the OEP probe (1209:4F45, its product name and unit id).
   The CDC port was begun before the firmware started the USB device, and the core's begin() starts the device itself on the
   core's own descriptors when it has not started yet (1209:0001); the port is now only made there, before the device starts.
