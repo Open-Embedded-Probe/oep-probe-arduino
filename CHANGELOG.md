@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.71
 - (EN) RP2350A (Pico 2 / Pico 2 W) analog: GP26 read ADC input 2 (GP28's voltage), GP27 and GP28 inputs 3 and 4 (the
   temperature sensor), and more than one pin made a wrong round robin.
   arduino-pico reads the SDK's pico.h before the board sets PICO_RP2350A, so the SDK's ADC_BASE_PIN was the RP2350B's
