@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.70
 - (EN) H41x logic (UHSIF): the ring takes as many buffers as the heap has room for (up to 32, even, 16 KiB left
   beside it: 28 on a CH32H417 sketch, was 16), a run of buffers is a third of it rounded up, so three runs cover the
   ring and none is a small one (one transfer of about 160 KB, was a
