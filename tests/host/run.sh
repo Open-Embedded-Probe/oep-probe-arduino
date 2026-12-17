@@ -162,6 +162,12 @@ g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -DOEP_HOST_FAKE_RP2_ADC -I"
   "$here/test_analog.cpp" "$src/OepAnalog.cpp" "$src/OepEndpoint.cpp" "$src/OepFrame.cpp" "$src/OepBind.cpp" \
   "$src/OepCaptureGroup.cpp"
 "$out-analog"
+# the same as an arduino-pico RP2350A build, whose SDK ADC_BASE_PIN is the RP2350B's (issue #5)
+g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -DOEP_HOST_FAKE_RP2_ADC -DPICO_RP2350 -DPICO_RP2350A=1 \
+  -I"$here/shim" -I"$src" -o "$out-analog-rp2350a" \
+  "$here/test_analog.cpp" "$src/OepAnalog.cpp" "$src/OepEndpoint.cpp" "$src/OepFrame.cpp" "$src/OepBind.cpp" \
+  "$src/OepCaptureGroup.cpp"
+"$out-analog-rp2350a"
 # the analog capture's CH32 build on a fake of the core's CH32RVAdcStream (the steps, the halves, a crossing, a hole)
 g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -DOEP_HOST_FAKE_CH32_ADC -I"$here/shim" -I"$src" -o "$out-analog-ch32" \
   "$here/test_analog_ch32.cpp" "$src/OepAnalog.cpp" "$src/OepEndpoint.cpp" "$src/OepFrame.cpp" "$src/OepBind.cpp" \

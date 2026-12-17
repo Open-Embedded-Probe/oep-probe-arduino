@@ -19,6 +19,13 @@
 #elif defined(OEP_ANALOG_RP2)
 #include <hardware/adc.h>
 #include <hardware/dma.h>
+// The GPIO of ADC input 0. Not the SDK's ADC_BASE_PIN: arduino-pico's Arduino.h reads pico.h before the board's
+// pins_arduino.h sets PICO_RP2350A, so on an RP2350A it is the RP2350B's 40 (GP26 read input 2, GP28's).
+#if defined(PICO_RP2350) && !PICO_RP2350A
+#define OEP_ADC_PIN0 40
+#else
+#define OEP_ADC_PIN0 26
+#endif
 #endif
 
 #if defined(OEP_ANALOG_ESP) || defined(OEP_ANALOG_RP2) || defined(OEP_ANALOG_CH32)
@@ -699,7 +706,7 @@ void AnalogCapture::armDma(uint16_t *to, uint32_t count, bool ring) {
   uint32_t mask = 0;
   int lowest = 99;
   for (uint8_t k = 0; k < channels_; ++k) {
-    const int input = pins_[k] - ADC_BASE_PIN;
+    const int input = pins_[k] - OEP_ADC_PIN0;
     mask |= 1u << input;
     if (input < lowest) lowest = input;
   }

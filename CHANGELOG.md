@@ -1,6 +1,14 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) RP2350A (Pico 2 / Pico 2 W) analog: GP26 read ADC input 2 (GP28's voltage), GP27 and GP28 inputs 3 and 4 (the
+  temperature sensor), and more than one pin made a wrong round robin.
+  arduino-pico reads the SDK's pico.h before the board sets PICO_RP2350A, so the SDK's ADC_BASE_PIN was the RP2350B's
+  40; the input is now counted from GP26 on the RP2040 and the RP2350A, from GP40 on the RP2350B (issue #5).
+- (JA) RP2350A（Pico 2 / Pico 2 W）のアナログで、GP26 が ADC の入力 2（GP28 の電圧）を、GP27・GP28 が入力 3・4（温度
+  センサー）を読み、複数のピンではラウンドロビンが正しくなかった。arduino-pico はボードが PICO_RP2350A を決める前に
+  SDK の pico.h を読むので、SDK の ADC_BASE_PIN が RP2350B の 40 になっていた。入力は RP2040 と RP2350A で GP26、
+  RP2350B で GP40 から数えるようにした（issue #5）。
 
 ## 0.0.70
 - (EN) H41x logic (UHSIF): the ring takes as many buffers as the heap has room for (up to 32, even, 16 KiB left

@@ -327,6 +327,27 @@ static void testPlanReleaseForgets() {
 
 // stop (capture §3.2): capturing (state 3) -> 1 with the segment cut short (flags bit1) holding what came in, readable;
 // waiting for the trigger (state 2) -> 1 with nothing; a capture already complete stays complete (state 4).
+// The round robin from the lowest input, counted from GP26 (the RP2040 and the RP2350A; the build is run as both): GP26
+// and GP28 are inputs 0 and 2, not the SDK's ADC_BASE_PIN, which an arduino-pico RP2350A build has as 40 (issue #5).
+static void testInputs() {
+  {
+    Rig rig;
+    CHECK(rig.plan({28, 26}) == 0);
+    CHECK(ok(rig.op(ana::kOpConfigure, configureRequest(10000, 100))));
+    CHECK(ok(rig.op(ana::kOpStart)));
+    CHECK(g_fake_adc.input == 0 && g_fake_adc.round_robin == 0x5);
+    CHECK(ok(rig.op(ana::kOpStop)));
+  }
+  {
+    Rig rig;
+    CHECK(rig.plan({27}) == 0);
+    CHECK(ok(rig.op(ana::kOpConfigure, configureRequest(10000, 100))));
+    CHECK(ok(rig.op(ana::kOpStart)));
+    CHECK(g_fake_adc.input == 1 && g_fake_adc.round_robin == 0);
+    CHECK(ok(rig.op(ana::kOpStop)));
+  }
+}
+
 static void testStop() {
   {   // immediate: 30 of 100 frames came
     Rig rig;
@@ -496,6 +517,7 @@ static void testFormat2() {
 }
 
 int main() {
+  testInputs();
   testFormat2();
   testTriggerIndex();
   testStop();

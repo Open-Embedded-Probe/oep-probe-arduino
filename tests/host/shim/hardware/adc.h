@@ -6,7 +6,13 @@
 #pragma once
 #include <stdint.h>
 
+// As in an arduino-pico build: its Arduino.h reads the SDK's platform_defs.h before the board's pins_arduino.h sets
+// PICO_RP2350A, so on an RP2350 (A or B) the SDK's ADC_BASE_PIN is the RP2350B's 40.
+#if defined(PICO_RP2350)
+#define ADC_BASE_PIN 40
+#else
 #define ADC_BASE_PIN 26
+#endif
 struct FakeAdcHw { uint32_t fifo; };
 inline FakeAdcHw g_fake_adc_hw = {};
 #define adc_hw (&g_fake_adc_hw)
