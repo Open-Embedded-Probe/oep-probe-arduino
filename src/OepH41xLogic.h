@@ -51,9 +51,11 @@ class H41xLogicCapture final : public Interface {
   static constexpr size_t kGapBytes = 64;          // before each buffer: a frame's tail, padding, the next header
   static constexpr size_t kMaxBufferBytes = 16384;  // a buffer's most (smaller when the route's frame is): 41 us at 200 MS/s
   // The ring: as many buffers as the heap has room for, an even number from 32 (16 a thread: the UHSIF's most) down to
-  // 4, kHeapSpare left beside it (the H41x runs its code from ITCM: a sketch's heap is the RAM's ~511 KiB, 30 buffers
-  // of 16 KiB). A run is a third of it at most (one transfer: below 130 KB a USBSS bulk IN stays under 400 MB/s, a
-  // 16-line 200 MS/s stream), two out at once and the rest for the writer; the oldest go past half of it.
+  // 4, kHeapSpare left beside it (the H41x runs its code from ITCM: a sketch's heap is the RAM's ~511 KiB, 28 buffers
+  // of 16 KiB beside the rest). A run is a third of it at most, rounded up (one transfer: below 130 KB a USBSS bulk IN
+  // stays under 400 MB/s, a 16-line 200 MS/s stream), two out at once and the rest for the writer; runs end at the
+  // ring's end, so three cover it and the last is never a small one (28 as 9 + 9 + 9 + 1 lost a buffer's worth: a
+  // 16 KB transfer goes at 160 MB/s). The oldest go past half of it.
   static constexpr uint8_t kMaxBuffers = 32, kMinBuffers = 4;
   static constexpr size_t kHeapSpare = 16384;
 
@@ -147,7 +149,7 @@ class H41xLogicCapture final : public Interface {
   Result configure(const uint8_t *p, size_t n, uint8_t *out, size_t capacity, bool query);
   size_t bufferBytesFor(size_t max_frame) const;
   uint8_t *slot(uint32_t b) const { return ring_ + (b % buffers_) * (kGapBytes + buffer_bytes_) + kGapBytes; }
-  uint32_t runMax() const { return buffers_ / 3 ? buffers_ / 3 : 1; }
+  uint32_t runMax() const { return (buffers_ + 2u) / 3u; }
   uint32_t samplesPerBuffer() const { return static_cast<uint32_t>(buffer_bytes_ / (width_ / 8)); }
   uint32_t finishedNow();
   bool begin();
