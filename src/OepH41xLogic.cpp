@@ -426,8 +426,14 @@ Result H41xLogicCapture::configure(const uint8_t *p, size_t n, uint8_t *out, siz
       ring_ = nullptr;
       buffer_bytes_ = 0;
       buffers_ = 0;
-      for (uint8_t n = kMaxBuffers; n >= kMinBuffers && !ring_; n /= 2) {
+      for (uint8_t n = kMaxBuffers; n >= kMinBuffers && !ring_; n -= 2) {
         ring_ = static_cast<uint8_t *>(aligned_alloc(32, n * (kGapBytes + bytes)));
+        void *spare = ring_ ? malloc(kHeapSpare) : nullptr;   // the sketch's other needs after it
+        if (ring_ && !spare && n > kMinBuffers) {
+          free(ring_);
+          ring_ = nullptr;
+        }
+        free(spare);
         if (ring_) buffers_ = n;
       }
       if (!ring_) return unavailable(out, capacity, reg::core::kUnavailableCauseStorageFull);

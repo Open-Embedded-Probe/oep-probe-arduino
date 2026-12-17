@@ -1,13 +1,17 @@
 # Changelog / 変更履歴
 
 ## Unreleased
-- (EN) H41x logic (UHSIF): two runs of buffers go out at once, so the link no longer idles from a run's end until the next
-  poll queues another. On a WeAct Logic Analyzer V2 at 16 x 200 MS/s (about 402 MB/s with the frames, past what the
-  chip's USBSS bulk IN carries) the probe keeps about 94 % of the samples, was 39-74 %; 8 x 200 and 16 x 100 MS/s stay
-  lossless.
-- (JA) H41x のロジック（UHSIF）で、バッファの並びを 2 つ同時に送るようにした。並びが終わってから次の poll が次を積むまで、リンクが
-  空かなくなる。WeAct Logic Analyzer V2 の 16 本 x 200 MS/s（フレームを含め約 402 MB/s。チップの USBSS の bulk IN が運べる量を超える）
-  で、残るサンプルが約 94 %（前は 39〜74 %）。8 本 x 200 MS/s と 16 本 x 100 MS/s は欠落なしのまま。
+- (EN) H41x logic (UHSIF): the ring takes as many buffers as the heap has room for (up to 32, even, 16 KiB left
+  beside it: 30 on a CH32H417 sketch, was 16), a run of buffers is a third of it (one transfer of about 160 KB, was a
+  quarter of 16: 65 KB, which the chip's USBSS bulk IN carries at under 400 MB/s), and two runs go out at once, so the
+  link no longer idles from a run's end until the next poll queues another. On a WeAct Logic Analyzer V2 at 16 x 200
+  MS/s (about 402 MB/s with the frames; the bulk IN carries about 415) the probe keeps 99.8 % of the samples or more,
+  was 39-74 %; 8 x 200 and 16 x 100 MS/s stay lossless.
+- (JA) H41x のロジック（UHSIF）で、リングのバッファをヒープに入るだけ取るようにした（最大 32、偶数、横に 16 KiB を残す。CH32H417 の
+  スケッチで 30、前は 16）。バッファの並びはその 3 分の 1（1 回の転送で約 160 KB。前は 16 の 4 分の 1 の 65 KB で、チップの USBSS の
+  bulk IN では 400 MB/s を下回っていた）。並びは 2 つ同時に送るので、並びが終わってから次の poll が次を積むまで、リンクが空かなく
+  なる。WeAct Logic Analyzer V2 の 16 本 x 200 MS/s（フレームを含め約 402 MB/s。bulk IN は約 415 MB/s 運べる）で、残るサンプルが
+  99.8 % 以上（前は 39〜74 %）。8 本 x 200 MS/s と 16 本 x 100 MS/s は欠落なしのまま。
 - (EN) H41x logic (UHSIF): a buffer and the 64-byte gap before it are a whole number of 1024-byte SuperSpeed packets
   (16320 bytes a buffer, was 16384). A run of buffers ended on a short packet, which ends the host's transfer: one transfer
   and callback a run, and the host fell behind. On a WeAct Logic Analyzer V2 (CH32H417) at 200 MS/s x 8 the probe now

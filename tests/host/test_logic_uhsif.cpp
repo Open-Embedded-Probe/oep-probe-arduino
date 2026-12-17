@@ -408,7 +408,7 @@ static void testTwoRunsOut() {
   Rig rig;
   CHECK(rig.setup(100000000, 4096 + 64));
   const size_t bytes = rig.logic.hostBufferBytes();
-  const uint32_t run = rig.logic.hostBuffers() / 4;   // a run's most buffers
+  const uint32_t run = rig.logic.hostRunMax();   // a run's most buffers
   CHECK(run >= 1);
   CHECK(ok(rig.op(cap::kOpStart)));
   const uint32_t generation = getU32(rig.out.data());
@@ -416,9 +416,10 @@ static void testTwoRunsOut() {
   u.hostWrite(bytes / 2, pattern);   // one buffer: the stream's first header alone, then the run (a frame open)
   rig.logic.poll();
   rig.direct.giveBack();
-  u.hostWrite(2 * run * bytes / 2, pattern);   // two runs' buffers finished (half the ring: none dropped as behind)
+  u.hostWrite(run * bytes / 2, pattern);   // a run's buffers finished
   rig.logic.poll();
   CHECK(rig.direct.held.size() == 1);   // the first run
+  u.hostWrite(run * bytes / 2, pattern);   // another's (none dropped as behind: under half the ring waits)
   rig.logic.poll();
   CHECK(rig.direct.held.size() == 2);   // the second, the first not back yet
   u.hostWrite(bytes / 2, pattern);

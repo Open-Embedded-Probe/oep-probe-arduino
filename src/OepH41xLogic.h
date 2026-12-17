@@ -50,9 +50,12 @@ class H41xLogicCapture final : public Interface {
   static constexpr uint32_t kMaxHz = 200000000, kMinHz = 6250000;   // SYSCLK / 64 at the bottom
   static constexpr size_t kGapBytes = 64;          // before each buffer: a frame's tail, padding, the next header
   static constexpr size_t kMaxBufferBytes = 16384;  // a buffer's most (smaller when the route's frame is): 41 us at 200 MS/s
-  // The ring: 16 buffers (8 a thread; the UHSIF takes 16 a thread), or 8 or 4 when the heap has no room for more (the
-  // H41x runs its code from RAM). A run is a quarter of it at most; the oldest go past half of it.
-  static constexpr uint8_t kMaxBuffers = 16, kMinBuffers = 4;
+  // The ring: as many buffers as the heap has room for, an even number from 32 (16 a thread: the UHSIF's most) down to
+  // 4, kHeapSpare left beside it (the H41x runs its code from ITCM: a sketch's heap is the RAM's ~511 KiB, 30 buffers
+  // of 16 KiB). A run is a third of it at most (one transfer: below 130 KB a USBSS bulk IN stays under 400 MB/s, a
+  // 16-line 200 MS/s stream), two out at once and the rest for the writer; the oldest go past half of it.
+  static constexpr uint8_t kMaxBuffers = 32, kMinBuffers = 4;
+  static constexpr size_t kHeapSpare = 16384;
 
   H41xLogicCapture(Endpoint &endpoint, const PinTable &pins, uint16_t instance = 0)
       : endpoint_(endpoint), table_(pins), instance_(instance) {}
@@ -81,6 +84,7 @@ class H41xLogicCapture final : public Interface {
 
 #if defined(OEP_HOST_FAKE_UHSIF)
   uint8_t hostBuffers() const { return buffers_; }
+  uint32_t hostRunMax() const { return runMax(); }
   CH32RVUhsif &hostUhsif() { return uhsif_; }
   uint8_t *hostRing() const { return ring_; }
   size_t hostBufferBytes() const { return buffer_bytes_; }
@@ -104,7 +108,7 @@ class H41xLogicCapture final : public Interface {
   uint32_t num_ = 0, den_ = 1;   // the rate
   CH32RVUhsif uhsif_;
   uint8_t *ring_ = nullptr;      // buffers_ x (kGapBytes + buffer_bytes_), 32-byte aligned
-  uint8_t buffers_ = 0;          // in the ring (configure: as many as fit, kMaxBuffers down to kMinBuffers)
+  uint8_t buffers_ = 0;          // in the ring (configure: as many as fit, kMaxBuffers down to kMinBuffers, even)
   size_t buffer_bytes_ = 0;      // at configure, from the host's frame
   // the epoch the buffers from epoch_b_ on were taken in: the start, or the restart after a pause (their positions from
   // epoch_pos_, their times from epoch_ns_)
@@ -143,7 +147,7 @@ class H41xLogicCapture final : public Interface {
   Result configure(const uint8_t *p, size_t n, uint8_t *out, size_t capacity, bool query);
   size_t bufferBytesFor(size_t max_frame) const;
   uint8_t *slot(uint32_t b) const { return ring_ + (b % buffers_) * (kGapBytes + buffer_bytes_) + kGapBytes; }
-  uint32_t runMax() const { return buffers_ / 4; }
+  uint32_t runMax() const { return buffers_ / 3 ? buffers_ / 3 : 1; }
   uint32_t samplesPerBuffer() const { return static_cast<uint32_t>(buffer_bytes_ / (width_ / 8)); }
   uint32_t finishedNow();
   bool begin();
