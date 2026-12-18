@@ -278,9 +278,11 @@ void H41xLogicCapture::putTail(uint8_t *t, uint32_t b) {
 
 // The next run: the finished buffers from next_, up to runMax() and the ring's end, in one transfer - from the gap
 // before the first (the open frame's tail, then this one's header) when a frame is open, else from the data after the
-// header went alone. The run's last frame stays open. Results waiting: the open frame is closed instead.
+// header went alone. The run's last frame stays open. Results waiting: the open frame is closed instead, its tail
+// queued behind the runs out (the transport sends results where a frame ends: right after it); the next header and
+// run queue behind that tail, so the writer does not wait for the runs to come back.
 void H41xLogicCapture::sendRun() {
-  if (run_out_ >= kRunsOut || head_out_ || tail_out_) return;
+  if (run_out_ >= kRunsOut || head_out_) return;
   DirectTransport *t = endpoint_.direct();
   uint16_t fn = 0, min_bytes = 0;
   uint32_t max_delay = 0;
@@ -301,7 +303,7 @@ void H41xLogicCapture::sendRun() {
     closeFrame();
     return;
   }
-  if (frame_open_ && t->resultsWaiting()) { closeFrame(); return; }
+  if (frame_open_ && t->resultsWaiting() && !tail_out_) { closeFrame(); return; }   // a tail out: they go after it
   if (finished_ <= next_) return;
   uint32_t end = finished_;
   if (end - next_ > runMax()) end = next_ + runMax();
@@ -346,7 +348,7 @@ void H41xLogicCapture::tailDone(void *context, const uint8_t *) { static_cast<H4
 
 void H41xLogicCapture::closeFrame() {
   DirectTransport *t = endpoint_.direct();
-  if (!frame_open_ || run_out_ || head_out_ || tail_out_ || !t) return;
+  if (!frame_open_ || head_out_ || tail_out_ || !t) return;   // behind the runs out: the transport keeps the order
   putTail(tail_scratch_, tail_of_);
   if (!t->queueData(tail_scratch_, kTail, tailDone, this)) return;
   tail_out_ = true;

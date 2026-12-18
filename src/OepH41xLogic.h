@@ -52,10 +52,12 @@ class H41xLogicCapture final : public Interface {
   static constexpr size_t kMaxBufferBytes = 16384;  // a buffer's most (smaller when the route's frame is): 41 us at 200 MS/s
   // The ring: as many buffers as the heap has room for, an even number from 32 (16 a thread: the UHSIF's most) down to
   // 4, kHeapSpare left beside it (the H41x runs its code from ITCM: a sketch's heap is the RAM's ~511 KiB, 28 buffers
-  // of 16 KiB beside the rest). A run is a third of it at most, rounded up (one transfer: below 130 KB a USBSS bulk IN
-  // stays under 400 MB/s, a 16-line 200 MS/s stream), two out at once and the rest for the writer; runs end at the
-  // ring's end, so three cover it and the last is never a small one (28 as 9 + 9 + 9 + 1 lost a buffer's worth: a
-  // 16 KB transfer goes at 160 MB/s). The oldest go past half of it.
+  // of 16 KiB beside the rest). A run is one transfer, as long as it can be (below 130 KB a USBSS bulk IN stays under
+  // 400 MB/s, a 16-line 200 MS/s stream): two out at once and kWriterRoom buffers left for the writer, so a short wait
+  // for the link (a result between runs: a keepalive's answer) does not bring it round onto them - with less room a
+  // 20-buffer ring paused there every second. Runs end at the ring's end, so they split it evenly and the last is never
+  // a small one (28 as 9 + 9 + 9 + 1 lost a buffer's worth: a 16 KB transfer goes at 160 MB/s): 28 as 10 + 10 + 8, 20 as
+  // 5 x 4. The oldest go past half of it.
   static constexpr uint8_t kMaxBuffers = 32, kMinBuffers = 4;
   static constexpr size_t kHeapSpare = 16384;
 
@@ -124,6 +126,9 @@ class H41xLogicCapture final : public Interface {
   // Runs out at once: two, so the link does not idle from a run's end until the next poll queues another (16 x 200
   // MS/s on a WeAct LA V2: 39-74 % of the samples kept with one, 94 % with two; three no better, and worse at 8 x 200)
   static constexpr uint8_t kRunsOut = 2;
+  // The writer's room beside the runs out (16 x 200 MS/s on a WeAct LA V2, 28 buffers: runs of 10 kept 99.8 % of the
+  // samples, runs of 12 - 4 left - 98.7 %)
+  static constexpr uint8_t kWriterRoom = 8;
   uint32_t run_first_ = 0;       // the oldest run out's first buffer
   uint32_t run_firsts_[kRunsOut] = {};   // the runs out's first buffers, oldest at run_head_
   uint8_t run_out_ = 0, run_head_ = 0;   // how many runs are out
@@ -149,7 +154,11 @@ class H41xLogicCapture final : public Interface {
   Result configure(const uint8_t *p, size_t n, uint8_t *out, size_t capacity, bool query);
   size_t bufferBytesFor(size_t max_frame) const;
   uint8_t *slot(uint32_t b) const { return ring_ + (b % buffers_) * (kGapBytes + buffer_bytes_) + kGapBytes; }
-  uint32_t runMax() const { return (buffers_ + 2u) / 3u; }
+  uint32_t runMax() const {
+    const uint32_t most = buffers_ > kWriterRoom + kRunsOut ? (buffers_ - kWriterRoom) / kRunsOut : 1u;
+    const uint32_t runs = (buffers_ + most - 1) / most;   // the fewest runs that cover the ring
+    return (buffers_ + runs - 1) / runs;
+  }
   uint32_t samplesPerBuffer() const { return static_cast<uint32_t>(buffer_bytes_ / (width_ / 8)); }
   uint32_t finishedNow();
   bool begin();

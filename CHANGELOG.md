@@ -15,6 +15,16 @@
   並びが 64512 バイトずつに分かれず 1 回の転送で出る。H41x のコードは圧縮命令なしでビルドされる（V5F の分岐のエラッタへの
   コアの回避策）ので大きくなる。ITCM からあふれた分がヒープを取るので、汎用の CH32H417 のビルドではリングのバッファが少なくなる。
 
+- (EN) H41x logic (UHSIF): a result while a stream runs (the host's keepalive) no longer stops the writer. The open
+  frame's tail went only once the runs out had come back, and the next run waited for it; it now queues behind them at
+  once and the next frame follows it. A run also leaves the writer eight buffers beside the two out, the ring split
+  evenly: on the generic CH32H417 build (a smaller ring than the WeAct LA V2's) a 16-line 200 MS/s stream lost a piece
+  every second.
+- (JA) H41x のロジック（UHSIF）で、流している間の答え（ホストの keepalive）で書き手が止まらないようにした。開いている
+  フレームの tail は出ている並びが戻ってから送られ、次の並びもそれを待っていた。今は並びの後ろにすぐ積み、次のフレームが
+  それに続く。並びの大きさも、出ている 2 つのほかに書き手のためのバッファを 8 つ残し、リングを均等に分けるようにした。
+  汎用の CH32H417 のビルド（WeAct LA V2 よりリングが小さい）で、16 本 200 MS/s の流し続けが 1 秒ごとに欠けていた。
+
 ## 0.0.71
 - (EN) RP2350A (Pico 2 / Pico 2 W) analog: GP26 read ADC input 2 (GP28's voltage), GP27 and GP28 inputs 3 and 4 (the
   temperature sensor), and more than one pin made a wrong round robin.

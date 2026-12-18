@@ -435,11 +435,45 @@ static void testTwoRunsOut() {
   CHECK(frameContent(frames, generation, bytes, &jumps) && jumps == 0);
 }
 
+// A result while runs are out (the host's keepalive in a stream): the open frame's tail goes behind them at once - the
+// transport sends results at the first place a frame ends - and the next frame's header and run queue behind the tail,
+// so the writer does not wait for the runs to come back. The stream reads in whole frames, in order.
+static void testResultWhileRunsOut() {
+  Rig rig;
+  CHECK(rig.setup(100000000, 4096 + 64));
+  const size_t bytes = rig.logic.hostBufferBytes();
+  const uint32_t run = rig.logic.hostRunMax();
+  CHECK(ok(rig.op(cap::kOpStart)));
+  const uint32_t generation = getU32(rig.out.data());
+  CH32RVUhsif &u = rig.logic.hostUhsif();
+  u.hostWrite(bytes / 2, pattern);   // the stream's first header alone, then the run (a frame open)
+  rig.logic.poll();
+  rig.direct.giveBack();
+  u.hostWrite(run * bytes / 2, pattern);
+  rig.logic.poll();
+  CHECK(rig.direct.held.size() == 1);   // a run out, not back
+  rig.direct.waiting = true;            // a result to send
+  rig.logic.poll();
+  CHECK(rig.direct.held.size() == 2 && !rig.direct.opens.back() && rig.direct.transfers.back().size() < bytes);   // the tail behind the run
+  rig.direct.waiting = false;
+  u.hostWrite(bytes / 2, pattern);
+  rig.logic.poll();
+  CHECK(rig.direct.held.size() == 4 && rig.direct.transfers[rig.direct.transfers.size() - 2].size() == 17);   // header, run
+  for (int i = 0; i < 6; ++i) { rig.direct.giveBack(); rig.logic.poll(); }
+  CHECK(ok(rig.op(cap::kOpStop)));
+  for (int i = 0; i < 4; ++i) { rig.logic.poll(); rig.direct.giveBack(); }
+  std::vector<Frame> frames;
+  size_t rest = 0, jumps = 0;
+  CHECK(parse(rig.direct.all(), frames, &rest) && rest == 0 && frames.size() == run + 2);
+  CHECK(frameContent(frames, generation, bytes, &jumps) && jumps == 0);
+}
+
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   testRates();
   testStream();
   testTwoRunsOut();
+  testResultWhileRunsOut();
   testBehindAndOverwritten();
   testEightBit();
   printf("logic-uhsif: %d checks, %d failures\n", checks, failures);
