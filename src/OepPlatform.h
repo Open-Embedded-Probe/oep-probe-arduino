@@ -300,9 +300,11 @@ inline size_t platformUnitId(uint8_t *out, size_t capacity) {
   n = 6;
   for (size_t i = 0; i < n; ++i) raw[i] = static_cast<uint8_t>(mac >> (8 * i));
 #elif defined(ARDUINO_ARCH_CH32RV)
-  const uint64_t uid = CH32RV.getUniqueId();   // the chip's unique id (ESIG), 64 bits
+  // The chip's unique id (ESIG): UNIID1's eight digits, then UNIID2's - the order of ch32rv's target names, WCH-Link's
+  // chip info and the core's own USB serial number (getUniqueId() as a number is UNIID2 | UNIID1, the other way round)
+  const uint64_t uid = CH32RV.getUniqueId(), words = (uid << 32) | (uid >> 32);
   n = 8;
-  for (size_t i = 0; i < n; ++i) raw[i] = static_cast<uint8_t>(uid >> (8 * (7 - i)));
+  for (size_t i = 0; i < n; ++i) raw[i] = static_cast<uint8_t>(words >> (8 * (7 - i)));
 #elif defined(OEP_UNIT_ID)
   static_assert(detail::unitIdTextOk(OEP_UNIT_ID), "OEP_UNIT_ID: 1 to 16 characters of a-z 0-9 - (oep-core §7.5)");
   (void)raw;

@@ -1,6 +1,12 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) CH32: the unit id (and the USB serial number) writes the chip's unique id UNIID1 first, then UNIID2, as ch32rv's
+  target names, WCH-Link's chip info and the core's own USB serial number do; it had the two 32-bit words the other way
+  round (a WeAct LA V2 was 529c50f8ad715433, now ad715433529c50f8). A CH32 probe's unit id changes.
+- (JA) CH32 の unit id（USB のシリアル番号も）を、チップの固有 ID の UNIID1 を先、UNIID2 を後に書くようにした。ch32rv の
+  ターゲットの名前、WCH-Link のチップ情報、コア自身の USB のシリアル番号と同じ順。前は 32 ビットの 2 語が逆だった
+  （WeAct LA V2 が 529c50f8ad715433、今は ad715433529c50f8）。CH32 のプローブの unit id が変わる。
 
 ## 0.0.71
 - (EN) RP2350A (Pico 2 / Pico 2 W) analog: GP26 read ADC input 2 (GP28's voltage), GP27 and GP28 inputs 3 and 4 (the
