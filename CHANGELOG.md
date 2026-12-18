@@ -8,16 +8,12 @@
   ターゲットの名前、WCH-Link のチップ情報、コア自身の USB のシリアル番号と同じ順。前は 32 ビットの 2 語が逆だった
   （WeAct LA V2 が 529c50f8ad715433、今は ad715433529c50f8）。CH32 のプローブの unit id が変わる。
 - (EN) The CH32 firmware builds on ch32rv 0.36.0 (was 0.32.0). On a H41x at SuperSpeed a run of the logic ring goes
-  out as one transfer instead of 64512-byte pieces; on a WeAct Logic Analyzer V2 at 16 x 200 MS/s, four 6 s runs of
-  five kept every sample (the other lost 0.79 % right after an `oep dump`). The H41x code is built without compressed
-  instructions (the core's work-around for the V5F branch erratum): 217068 B, was 160964, and what spills past the
-  ITCM takes heap, so the generic CH32H417 build has room for fewer ring buffers. X035 62692 B (was 62596), V307
-  137736 B (was 137484).
+  out as one transfer instead of 64512-byte pieces. The H41x code is built without compressed instructions (the core's
+  work-around for the V5F branch erratum), so it is larger; what spills past the ITCM takes heap, and the generic
+  CH32H417 build has room for fewer ring buffers.
 - (JA) CH32 のファームウェアを ch32rv 0.36.0 でビルドするようにした（前は 0.32.0）。H41x の SuperSpeed で、ロジックのリングの
-  並びが 64512 バイトずつに分かれず 1 回の転送で出る。WeAct Logic Analyzer V2 の 16 本 x 200 MS/s で、6 秒の 5 回のうち 4 回は
-  欠落なし（残る 1 回は `oep dump` の直後で 0.79 % 欠けた）。H41x のコードは圧縮命令なしでビルドされる（V5F の分岐の
-  エラッタへのコアの回避策）: 217068 B、前は 160964。ITCM からあふれた分がヒープを取るので、汎用の CH32H417 のビルドでは
-  リングのバッファが少なくなる。X035 は 62692 B（前は 62596）、V307 は 137736 B（前は 137484）。
+  並びが 64512 バイトずつに分かれず 1 回の転送で出る。H41x のコードは圧縮命令なしでビルドされる（V5F の分岐のエラッタへの
+  コアの回避策）ので大きくなる。ITCM からあふれた分がヒープを取るので、汎用の CH32H417 のビルドではリングのバッファが少なくなる。
 
 ## 0.0.71
 - (EN) RP2350A (Pico 2 / Pico 2 W) analog: GP26 read ADC input 2 (GP28's voltage), GP27 and GP28 inputs 3 and 4 (the
