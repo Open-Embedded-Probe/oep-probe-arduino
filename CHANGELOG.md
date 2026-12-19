@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.72
 - (EN) CH32: the unit id (and the USB serial number) writes the chip's unique id UNIID1 first, then UNIID2, as ch32rv's
   target names, WCH-Link's chip info and the core's own USB serial number do; it had the two 32-bit words the other way
   round (a WeAct LA V2 was 529c50f8ad715433, now ad715433529c50f8). A CH32 probe's unit id changes.
