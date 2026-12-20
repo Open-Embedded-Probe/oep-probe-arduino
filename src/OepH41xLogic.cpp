@@ -124,10 +124,14 @@ bool H41xLogicCapture::planApply(const RoleAssignment *roles, size_t count) {
   return true;
 }
 
+// The host may be gone with a frame open on the wire (runs out, a header alone): it still closes, as nobody's (sendRun),
+// or the next host's stream would start inside it. A plan waits for that (planCheck: draining).
 void H41xLogicCapture::planRelease() {
   halt();
   paused_ = false;
-  draining_ = false;
+  next_ = finished_;
+  draining_ = frame_open_ || run_out_ || head_out_ || tail_out_ || head_sent_;
+  released_ = draining_;
   channels_ = 0;
   state_ = cap::kStateUnconfigured;
 }
@@ -286,7 +290,7 @@ void H41xLogicCapture::sendRun() {
   DirectTransport *t = endpoint_.direct();
   uint16_t fn = 0, min_bytes = 0;
   uint32_t max_delay = 0;
-  if (!t || !endpoint_.directPush(*this, fn, min_bytes, max_delay)) {   // nobody may receive it: the buffers go
+  if (!t || released_ || !endpoint_.directPush(*this, fn, min_bytes, max_delay)) {   // nobody may receive it: the buffers go
     // a frame begun is finished all the same (core §10.3: the subscription's end does not cut a frame), or the port's
     // results would wait for its end for ever: a header that went alone gets its buffer, then the open frame its tail
     if (head_sent_) {
@@ -377,9 +381,9 @@ void H41xLogicCapture::poll() {
     closeFrame();
     if (!frame_open_ && !tail_out_) resume();
   }
-  if (draining_ && next_ >= finished_ && !run_out_ && !head_out_) {
+  if (draining_ && next_ >= finished_ && !run_out_ && !head_out_ && !head_sent_) {
     closeFrame();
-    if (!frame_open_ && !tail_out_) draining_ = false;
+    if (!frame_open_ && !tail_out_) draining_ = released_ = false;
   }
 }
 

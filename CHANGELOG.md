@@ -1,6 +1,14 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) H41x logic stream: when the host goes away during a stream and the plan is released (its lease ends, or the
+  next host takes it), the frame open on the wire still closes, with no receiver. It had stayed open, and every later
+  stream brought no data until the probe restarted. A new plan waits until that frame is closed. Host test: a plan
+  released with a frame open, then the next stream.
+- (JA) H41x のロジックの流し続け: 流している途中でホストがいなくなり、plan が放されたとき（lease が切れた、次のホストが
+  取った）も、送りかけのフレームを受け手なしで閉じるようにした。これまでは開いたまま残り、プローブを再起動するまで、
+  その後の流しにデータが来なかった。新しい plan は、そのフレームが閉じるまで待つ。ホストテスト: フレームが開いたまま
+  plan を放し、続けて次の流し。
 
 ## 0.0.72
 - (EN) CH32: the unit id (and the USB serial number) writes the chip's unique id UNIID1 first, then UNIID2, as ch32rv's

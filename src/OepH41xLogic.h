@@ -145,6 +145,7 @@ class H41xLogicCapture final : public Interface {
   uint64_t bytes_[2] = {};       // and since the start
   bool running_ = false;         // the UHSIF runs (state 3)
   bool draining_ = false;        // stopped: the finished buffers still going out
+  bool released_ = false;        // the plan let go while a frame was open: it closes with no receiver (draining)
   uint64_t dropped_bytes_ = 0;
   uint32_t overwritten_ = 0;
   uint32_t lost_first_ = 0, lost_at_ = 0;   // the first buffer written again while it went out

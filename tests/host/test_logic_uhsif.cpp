@@ -468,6 +468,43 @@ static void testResultWhileRunsOut() {
   CHECK(frameContent(frames, generation, bytes, &jumps) && jumps == 0);
 }
 
+// The host goes away during a stream (runs out, a frame open on the wire) and the plan is released (its lease ends, or
+// the next host takes it): the open frame still closes, so the next stream's frames are whole on the wire
+static void testReleasedWithFrameOpen() {
+  Rig rig;
+  CHECK(rig.setup(100000000, 4096 + 64));
+  const size_t bytes = rig.logic.hostBufferBytes();
+  const uint32_t run = rig.logic.hostRunMax();
+  CHECK(ok(rig.op(cap::kOpStart)));
+  CH32RVUhsif &u = rig.logic.hostUhsif();
+  u.hostWrite(bytes / 2, pattern);   // header alone, run [0]: a frame open
+  rig.logic.poll();
+  rig.direct.giveBack();
+  u.hostWrite(run * bytes / 2, pattern);
+  rig.logic.poll();   // a run out, not taken: the host is gone
+  CHECK(rig.direct.held.size() >= 1);
+  rig.logic.planRelease();
+  for (int i = 0; i < 4; ++i) { rig.direct.giveBack(); rig.logic.poll(); }   // the next host reads IN
+  std::vector<Frame> frames;
+  size_t rest = 0;
+  CHECK(parse(rig.direct.all(), frames, &rest) && rest == 0);   // the old stream ends on a frame
+  const size_t before = rig.direct.all().size();
+  // the next stream on the same probe
+  u.hostRewind();
+  CHECK(rig.setup(100000000, 4096 + 64));
+  CHECK(ok(rig.op(cap::kOpStart)));
+  const uint32_t generation = getU32(rig.out.data());
+  for (int i = 0; i < 3; ++i) { u.hostWrite(bytes / 2, pattern); rig.logic.poll(); rig.direct.giveBack(); }
+  CHECK(ok(rig.op(cap::kOpStop)));
+  for (int i = 0; i < 4; ++i) { rig.logic.poll(); rig.direct.giveBack(); }
+  const Bytes all = rig.direct.all();
+  const Bytes next(all.begin() + static_cast<std::ptrdiff_t>(before), all.end());
+  frames.clear();
+  size_t jumps = 0;
+  CHECK(parse(next, frames, &rest) && rest == 0 && frames.size() == 3);
+  CHECK(frameContent(frames, generation, bytes, &jumps) && jumps == 0);
+}
+
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   testRates();
@@ -476,6 +513,7 @@ int main() {
   testResultWhileRunsOut();
   testBehindAndOverwritten();
   testEightBit();
+  testReleasedWithFrameOpen();
   printf("logic-uhsif: %d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
 }
