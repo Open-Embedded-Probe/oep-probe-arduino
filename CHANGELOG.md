@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 0.0.73
 - (EN) H41x logic stream: when the host goes away during a stream and the plan is released (its lease ends, or the
   next host takes it), the frame open on the wire still closes, with no receiver. It had stayed open, and every later
   stream brought no data until the probe restarted. A new plan waits until that frame is closed. Host test: a plan
