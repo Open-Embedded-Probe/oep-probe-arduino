@@ -4,8 +4,7 @@
 
 ## Documents
 
-Documents are changed in Japanese (`.ja.md`) and English (`.md`) in the same change. Until oep-spec's freeze (`v1.0.0`) the
-Japanese is authoritative. Documents describe the current state only; the history of changes goes in CHANGELOG.md.
+Documents are changed in Japanese (`.ja.md`) and English (`.md`) in the same change. Documents describe the current state only; the history of changes goes in CHANGELOG.md.
 
 ## Releases
 

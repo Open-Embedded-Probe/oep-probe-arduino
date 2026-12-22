@@ -32,7 +32,7 @@ fastest one it finds. Each kind exists because some probe needs it.
 
 | Link | What it is good for | probe → host | host → probe | Round trip | Chips in this library |
 |---|---|---|---|---|---|
-| **USB vendor bulk** (high speed) | Streaming logic and analog capture, writing big flash images. The only link fast enough for a 2-channel 150 Msample/s logic capture (37.5 MB/s) | 33-37 MB/s | 5.5-10 MB/s | 0.37 ms | ESP32-P4 (HS port). RP2040 / RP2350, ESP32-S3 and WCH CH32 at full speed |
+| **USB vendor bulk** (high speed) | Streaming logic and analog capture, writing big flash images. The only link fast enough for a 2-channel 150 Msample/s logic capture (37.5 MB/s) | 33-37 MB/s | 5.5-10 MB/s | 0.37 ms | ESP32-P4 (HS port), CH32H417 (SuperSpeed port). RP2040 / RP2350, ESP32-S3 and the other WCH CH32 at full speed |
 | **USB HID** (vendor-defined reports) | No driver on any OS, opens from a browser (WebHID) too. The only class a **software (bit-banged) USB device** can offer: a low-speed device has no bulk endpoints, so a probe built on a chip without a USB peripheral can still be an OEP probe over HID | 0.8-1.1 MB/s (HS). About 8 KB/s for a low-speed device | 1.0 MB/s (HS) | 0.66 ms | ESP32-P4 (HS port), RP2040 / RP2350, ESP32-S3, WCH CH32 (full speed) |
 | **USB CDC** (serial port) | Shows up as a COM port: the Arduino IDE's port and serial monitor work as they are, and the target's console shares one wire with OEP | 8.1 MB/s (HS) | 6.7 MB/s (HS) | 0.60 ms | ESP32-P4 (HS port), RP2040 / RP2350, ESP32-S3 (full speed), WCH CH32 (when chosen) |
 | **USB-Serial/JTAG** (the ESP32's built-in serial port) | The firmware needs no USB stack. The same port flashes the probe itself (esptool) | about 0.8 MB/s (full speed) | — | — | ESP32-P4 (FS port), ESP32s without USB-OTG (C3, C6, ...) |
@@ -69,8 +69,7 @@ This library turns an ESP32-P4, a classic ESP32, an ESP32-S3, an RP2350, an RP20
 - Guides: [Getting started](docs/guide/getting-started.md) (flash, find, use from Python),
   [Adding your own commands](docs/guide/simple-interface.md) (just register functions), [Your first interface](docs/guide/your-first-interface.md), [Firmware features](docs/guide/firmware-features.md) (leave out, add your own),
   [Writing a probe](docs/guide/writing-a-probe.md) (the detailed guide), [Boards](docs/guide/boards.md) (what each chip does, building for other boards).
-- Specification: [oep-spec](https://github.com/Open-Embedded-Probe/oep-spec) (until the freeze the Japanese text is
-  authoritative). Start with the [README](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/README.md) and [the review guide](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/review-guide.md).
+- Specification: [oep-spec](https://github.com/Open-Embedded-Probe/oep-spec). Start with the [README](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/README.md) and [the review guide](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/review-guide.md).
   [Getting started](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/getting-started.md) builds the smallest probe and host, the protocol core is
   [docs/oep-core.md](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/oep-core.md), what conformance needs is
   [docs/conformance.md](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/conformance.md), and the number table is [registry/oep-v1.toml](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/registry/oep-v1.toml).
@@ -145,13 +144,11 @@ This library does not deal with signal levels. The probe's pins are the MCU's ow
 ## This library
 
 A library for writing Open Embedded Probe (OEP) probes with Arduino, and the firmware of each probe (`examples/`). It speaks
-v1 (oep-spec's `docs/oep-core.md`, `docs/oep-transports.md` and the interfaces `interfaces/oep-if-*.md`). This is v1 before
-the freeze; until the freeze the specification may break. It is an experimental stage that assumes breaking changes, and no
-compatibility is promised.
+OEP v1 (oep-spec's `docs/oep-core.md`, `docs/oep-transports.md` and the interfaces `interfaces/oep-if-*.md`).
 
-**The specification it implements: the oep-spec commit in `tests/vectors/SPEC_COMMIT`** (an implementation before the freeze
-names the commit of the specification it implements; versioning §6). It is copied with `tools/sync_registry.sh`, and what
-changed with each one is in [CHANGELOG.md](CHANGELOG.md). Until the freeze the Japanese text (`*.ja.md`) is the working text.
+**The specification it implements: OEP v1, the oep-spec commit in `tests/vectors/SPEC_COMMIT`** (the version rules are in oep-spec's
+[versions and changes](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/versioning.md)). It is copied with
+`tools/sync_registry.sh`. The history of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 The numbers on the wire are defined only in oep-spec's `registry/oep-v1.toml`, and its generated output is copied to
 `src/OepRegistry.h`. The specification's shared byte vectors are copied to `tests/vectors/`, and `tests/host/test_vectors.cpp`

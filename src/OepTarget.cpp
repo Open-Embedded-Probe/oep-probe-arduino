@@ -629,7 +629,7 @@ Result WireRvswd::attach(const uint8_t *payload, size_t length, uint8_t *out, si
       phy.loss().clear();   // a new connection: its own wire-loss clock (oep-if-debug §2)
       phy.holdWakes(true);  // a connection: no wake outside attach and reset (oep-if-debug §2)
       holdPins(port_);
-      if (with_reset) { ++port_.resets; port_.reset_detail = legacy::kMarkDetailResetAttachReset; }
+      if (with_reset) ++port_.resets;
     } else {
       port_.dm.detach();   // a failed attach holds no pins: they go free
       freeWire(port_);
@@ -791,8 +791,8 @@ Result TargetRiscvDm::dispatch(uint8_t op, const uint8_t *p, size_t n, uint8_t *
       return outcome(out[0], 0, 1);
     }
     case kOpReset: {
-      // mode(u8: 0 run, 1 run + confirm, 2 stop before the first instruction) [TLV]  ->  status(u8) flags(u8: bit0
-      // reached, bit1 verified) pc(u32) (mode 2: dpc). Always ndmreset (oep-if-debug §4.3); how long it waits for the
+      // mode(u8: 0 run, 2 stop before the first instruction) [TLV]  ->  status(u8) flags(u8: bit0
+      // reached) pc(u32) (mode 2: dpc). Always ndmreset (oep-if-debug §4.3); how long it waits for the
       // hart and whether it redoes the sequence is this probe's (Ch32Dm::reset).
       const Result parsed = plainTail(tail, p, n, 1, out, capacity);
       if (refused(parsed)) return parsed;
@@ -810,16 +810,13 @@ Result TargetRiscvDm::dispatch(uint8_t op, const uint8_t *p, size_t n, uint8_t *
         out[1] = ok ? reg::target_riscv_dm::kResetFlagsReached : 0;
         putU32(out + 2, dpc);
       } else {
-        const Ch32Dm::ResetReport r = dm.reset(p[0] == kResetRunConfirm);
-        // bit0 and bit1 only: the others are reserved (0)
-        out[1] = r.flags & (reg::target_riscv_dm::kResetFlagsReached | legacy::kResetFlagsVerified);
+        const Ch32Dm::ResetReport r = dm.reset();
+        out[1] = r.flags & reg::target_riscv_dm::kResetFlagsReached;   // the other bits are reserved (0)
         putU32(out + 2, r.pc);
-        ok = p[0] == kResetRunConfirm ? (r.flags & legacy::kResetFlagsVerified) != 0
-                                      : (r.flags & reg::target_riscv_dm::kResetFlagsReached) != 0;
+        ok = out[1] != 0;
       }
       dm.phy().loss().excuseReset();   // the reset asserted: the target may not answer for a while (oep-if-debug §2)
       ++port_->resets;   // the console marks it (detail 1 ndmreset)
-      port_->reset_detail = reg::target_console::kMarkDetailResetNdmreset;
       // not reached: the module answers - timeout, or fault for a cmderr; it does not - line (oep-if-debug §4.3)
       out[0] = ok ? kStatusOk : dm.lastCmderr() ? kStatusFault : failure(kStatusTimeout);
       return outcome(out[0], 0, 6);

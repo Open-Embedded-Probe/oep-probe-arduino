@@ -151,7 +151,7 @@
 **B. デバッグの線で受ける**
 
 - UART の端子を空けられない相手や、UART を他に使っている相手向けです。相手のスケッチが、コアの用意した出力先（ArduinoCore-CH32RV の
-  [デバッグ出力](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/debug-output.ja.md)）を使って出します。
+  [デバッグ出力](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/guide/debug-output.ja.md)）を使って出します。
 - `ch32rv monitor --source dmseq`（または `sdi`、`dmdata`）で読み、入力も送れます。書き込みとログの表示が、同じ口で行えます。
 
 **C. シリアルポートへ素通しする**

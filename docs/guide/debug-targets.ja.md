@@ -21,7 +21,7 @@ OEP のプローブがデバッグでつなげる相手と、相手ごとに必�
 デバッグの線の上では、RISC-V 標準の debug module を使います。止める、動かす、1 命令ずつ進める、メモリとレジスタの読み書き、
 debug module 経由のログ（`sdi`、`dmdata`、`dmseq`）ができます。書き込み（flash）は ch32rv が受け持ち、どの系列も同じ RAM loader で
 書きます。系列ごとの書き込みの確認状況は ArduinoCore-CH32RV の
-[書き込み経路](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/upload-routes.ja.md#系列ごとの対応) が正本です。
+[書き込み経路](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/guide/upload-routes.ja.md#系列ごとの対応) が正本です。
 
 ### 系列ごとの配線と設定
 

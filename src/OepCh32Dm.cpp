@@ -689,7 +689,7 @@ Ch32Dm::ModuleWait Ch32Dm::awaitModule(uint32_t until_ms, uint32_t &status) {
   return kModuleBack;
 }
 
-Ch32Dm::ResetReport Ch32Dm::reset(bool confirm) {
+Ch32Dm::ResetReport Ch32Dm::reset() {
   // Stop the hart at its reset vector (resetHalt: haltreq held through ndmreset, at the slowest speed, retuned once
   // stopped), then let it run. The link stays attached the whole way. The old sequence - ndmreset with the hart
   // running, then letting go of the bus and attaching again (a wake burst each time) to release and to confirm it -
@@ -700,10 +700,10 @@ Ch32Dm::ResetReport Ch32Dm::reset(bool confirm) {
   //
   // A target may restart itself on its way out of the reset: a CH32V003 that boots through its bootloader (BOOT_MODE
   // set, as after a power-on) runs it from the vector and then hands over to the application with a system reset; its
-  // module answered nothing for a few hundred ms from just after the resume (P4 bench, 0.0.28+1c940ca: the confirmation
-  // failed at 212 ms with status line, a mode 0 reset answered ok and the next requests got line). So after the resume
-  // the op looks at the module once more (after the same 1 ms the confirmation gives the image) and, when it is silent,
-  // waits for it to answer again - relinking, its havereset acknowledged - before it confirms or answers: a host's next
+  // module answered nothing for a few hundred ms from just after the resume (the reset answered ok and the next requests got
+  // line). So after the resume
+  // the op looks at the module once more (after 1 ms for the image to start) and, when it is silent,
+  // waits for it to answer again - relinking, its havereset acknowledged - before it answers: a host's next
   // request finds the module answering. The silent waits together end kResetSettleMs (limits::kResetSettleMs) after the
   // op started - at most that much waiting, as oep-if-debug §4.3 bounds it; the host counts it as argument time
   // (core §4.4). Still silent then: bit0 cleared, no redo (a redo restarts the target into the same hand-over), and the
@@ -724,22 +724,7 @@ Ch32Dm::ResetReport Ch32Dm::reset(bool confirm) {
     // A resume whose acknowledgement the silence swallowed: the module back and the hart running is the same thing.
     if (!resumed && !(module == kModuleBack && (status & (1u << 11)) && !(status & (1u << 9)))) continue;
     report.flags |= 1;                                      // released and running
-    if (!confirm) return report;
-    // Confirm execution: a brief halt for the pc. A pc still at the vector is not execution yet: resume and sample
-    // again. The halt is the probe's own: DATA goes back before the resume (oep-if-debug §4: as step).
-    for (int sample = 0; sample < 3; ++sample) {
-      if (sample) delay(1);
-      if (awaitModule(settle_end, status) == kModuleGone) { report.flags &= static_cast<uint8_t>(~1u); return report; }
-      uint32_t pc = 0;
-      if (!halt()) { report.flags |= 8; break; }            // the confirmation halt failed
-      const bool read = readDpc(pc);
-      if (!resume()) { report.flags |= 8; break; }
-      if (read && pc != 0) {
-        report.flags = static_cast<uint8_t>((report.flags & ~8) | 2);
-        report.pc = pc;
-        return report;
-      }
-    }
+    return report;
   }
   return report;
 }

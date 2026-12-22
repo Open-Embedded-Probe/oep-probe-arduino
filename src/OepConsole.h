@@ -41,7 +41,7 @@ class TargetConsoleStream final : public Interface, public BindSource {
     kMarkReset = reg::target_console::kMarkKindReset, kMarkRestart = reg::target_console::kMarkKindRestart,
     kMarkLost = reg::common::kMarkKindLost, kMarkClear = reg::common::kMarkKindClear, kMarkHost = reg::common::kMarkKindHost,
   };
-  enum : uint8_t { kUserHost = legacy::kStreamUsersHostSession, kUserSlot = legacy::kStreamUsersSlot };
+  enum : uint8_t { kUserHost = 0x01, kUserSlot = 0x02 };   // users(): bits inside the firmware
   // capacity: the bytes of console output kept (rounded down to a power of two), taken for good here.
   static constexpr size_t kDefaultCapacity = kSmallRam ? 1024 : 8192;
   TargetConsoleStream(DebugPort &port, DmConsole &driver, uint16_t instance, size_t capacity = kDefaultCapacity)

@@ -29,7 +29,7 @@ OEP のフレームはどのリンクでも同じで、違うのは包み方だ�
 
 | リンク | 何に向くか | probe → host | host → probe | 往復 | このライブラリのチップ |
 |---|---|---|---|---|---|
-| **USB vendor bulk**（high speed） | ロジック・アナログのキャプチャのストリーミング、大きな flash の書き込み。2 チャネル 150 Msample/s のロジック（37.5 MB/s）に足りる唯一のリンク | 33〜37 MB/s | 5.5〜10 MB/s | 0.37 ms | ESP32-P4（HS の口）。RP2040 / RP2350、ESP32-S3、WCH CH32 は full speed |
+| **USB vendor bulk**（high speed） | ロジック・アナログのキャプチャのストリーミング、大きな flash の書き込み。2 チャネル 150 Msample/s のロジック（37.5 MB/s）に足りる唯一のリンク | 33〜37 MB/s | 5.5〜10 MB/s | 0.37 ms | ESP32-P4（HS の口）、CH32H417（SuperSpeed の口）。RP2040 / RP2350、ESP32-S3、ほかの WCH CH32 は full speed |
 | **USB HID**（vendor 定義の report） | どの OS でもドライバ不要、ブラウザ（WebHID）からも開ける。**ソフトウェア（bit-bang）の USB デバイス**が出せる唯一の class: low speed のデバイスには bulk の endpoint が無いので、USB のペリフェラルを持たないチップで作った probe も HID なら OEP の probe になれる | 0.8〜1.1 MB/s（HS）。low speed のデバイスなら約 8 KB/s | 1.0 MB/s（HS） | 0.66 ms | ESP32-P4（HS の口）、RP2040 / RP2350、ESP32-S3、WCH CH32（full speed） |
 | **USB CDC**（シリアルの口） | COM ポートとして見える: Arduino IDE のポートとシリアルモニターがそのまま使え、target のコンソールが OEP と 1 本の線を共有する | 8.1 MB/s（HS） | 6.7 MB/s（HS） | 0.60 ms | ESP32-P4（HS の口）、RP2040 / RP2350、ESP32-S3（full speed）、WCH CH32（選べば） |
 | **USB-Serial/JTAG**（ESP32 の内蔵のシリアルの口） | firmware に USB のスタックが要らない。同じ口で probe 自身を書き込める（esptool） | 約 0.8 MB/s（full speed） | — | — | ESP32-P4（FS の口）、USB-OTG の無い ESP32（C3、C6 など） |
@@ -64,7 +64,7 @@ classic ESP32 の firmware は任意の `port_speed`（`oep.probe.link` の中�
 - 手引き: [使い始める](docs/guide/getting-started.ja.md)（焼く、見つける、Python から使う）、
   [自分のコマンドを足す](docs/guide/simple-interface.ja.md)（関数を登録するだけ）、[はじめてのインターフェース](docs/guide/your-first-interface.ja.md)、[firmware の機能](docs/guide/firmware-features.ja.md)（外す、自分のものを足す）、
   [probe を書く](docs/guide/writing-a-probe.ja.md)（詳しい手引き）、[ボード](docs/guide/boards.ja.md)（チップごとにできること、ほかのボード向けのビルド）。
-- 仕様: [oep-spec](https://github.com/Open-Embedded-Probe/oep-spec)（凍結までは日本語の文書が正）—
+- 仕様: [oep-spec](https://github.com/Open-Embedded-Probe/oep-spec) —
   まず [README](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/README.ja.md) と [レビューの手引き](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/review-guide.ja.md) から。
   [使い始める](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/getting-started.ja.md) が最小の probe と host を作り、プロトコルの本体は
   [docs/oep-core.ja.md](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/oep-core.ja.md)、適合に要ることは
@@ -138,10 +138,10 @@ ESP32-P4 の基板 1 枚を、見たいピンをすべて CH32L103 につない�
 ## このライブラリ
 
 Open Embedded Probe（OEP）の probe を Arduino で書くためのライブラリと、各 probe のファームウェア（`examples/`）。
-v1（oep-spec の `docs/oep-core.ja.md`、`docs/oep-transports.ja.md` とインターフェースの `interfaces/oep-if-*.ja.md`）を話す。凍結の前の v1 で、凍結までは仕様が壊れることがある。破壊的変更を前提とする実験段階で、互換は約束しない。
+話すプロトコルは OEP v1（oep-spec の `docs/oep-core.ja.md`、`docs/oep-transports.ja.md` とインターフェースの `interfaces/oep-if-*.ja.md`）。
 
-**実装している仕様: `tests/vectors/SPEC_COMMIT` にある oep-spec の commit**（凍結の前の実装は、実装する仕様の commit を示す。versioning §6）。
-`tools/sync_registry.sh` で写し、それぞれで何が変わったかは [CHANGELOG.md](CHANGELOG.md) にある。凍結までは日本語の文（`*.ja.md`）が作業の文。
+**実装している仕様: OEP v1、`tests/vectors/SPEC_COMMIT` にある oep-spec の commit**（版の決まりは oep-spec の
+[版と変更](https://github.com/Open-Embedded-Probe/oep-spec/blob/main/docs/versioning.ja.md)）。`tools/sync_registry.sh` で写す。変更の履歴は [CHANGELOG.md](CHANGELOG.md) にある。
 
 wire 上の数値は oep-spec の `registry/oep-v1.toml` が唯一の定義で、その生成物を `src/OepRegistry.h` に写している。仕様の共通の
 byte の vector は `tests/vectors/` に写し、`tests/host/test_vectors.cpp` がそのすべてをこの endpoint に当てる。

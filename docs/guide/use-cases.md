@@ -161,7 +161,7 @@ There are 3 ways.
 
 - For peers that cannot free their UART pins or use the UART for something else. The peer's sketch outputs through the output
   the core provides (ArduinoCore-CH32RV's
-  [debug output](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/debug-output.ja.md)).
+  [debug output](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/guide/debug-output.md)).
 - Read with `ch32rv monitor --source dmseq` (or `sdi`, `dmdata`), which can also send input. Flashing and showing the log work on
   the same port.
 

@@ -4,8 +4,8 @@
 
 An OEP probe can capture signals as a logic analyzer. What you prepare, the settings and the steps differ between using the
 probe **for capture only** and **combining it with debug or fixture labels**. This document sums up the differences.
-How many channels each board captures is in [Boards](boards.md#what-each-chip-can-do), and the ESP32-P4 / P4X rate limits are
-in [the section below](#esp32-p4--p4x-speeds-and-lines).
+How many channels each board captures is in [Boards](boards.md#what-each-chip-can-do), and the rate limits are in the
+sections below ([ESP32-P4 / P4X](#esp32-p4--p4x-speeds-and-lines), [CH32H417](#ch32h417-speeds-and-lines)).
 
 ## Which to choose
 
@@ -98,6 +98,35 @@ With data format 1 (logic blocks, oep-if-capture §1.3), the way of carrying can
   process to finish (such as a ch32rv write), nothing is read meanwhile. Data beyond what the probe or the broker can hold
   (configure's answer's `stream_buffer` and so on) is lost. Run long operations that do not use the session with
   `wait.beside(fn)` (it runs them in another thread and keeps reading until they finish).
+
+## CH32H417 speeds and lines
+
+A CH32H417 probe has two logic captures (`oep.fixture.logic` instances 0 and 1).
+
+- **Instance 0**: 8 lines from pins 0-15 of one port, up to 250 kS/s, one-shot, with edge / level triggers.
+- **Instance 1** (UHSIF): up to 16 lines, up to 200 MS/s, streaming only, no trigger. The rest of this section is about this one.
+
+**Pins**: the lines go only on fixed pins.
+
+| Data lines | 0-5 | 6-8 | 9-12 | 13-15 |
+|---|---|---|---|---|
+| Pins | PD10-PD15 | PF0-PF2 | PC6-PC9 | PA13-PA15 |
+
+Check the IO supply of those pins in the board's documents before wiring. Pins supplied from VIO18 are at 1.2 V at boot.
+
+**Width**: a sample is 1 byte when every captured line is on data lines 0-7, and 2 bytes when any is on 8-15.
+
+**Rate**: from 6.25 MHz to 200 MHz. The closest of 400 MHz and 480 MHz divided by integers is used, and the answer's `actual_rate` states it.
+
+| Lines | Practical streaming limit | Data |
+|---|---|---|
+| up to 8 (data lines 0-7) | 200 MHz | 200 MB/s |
+| up to 16 | 160 MHz | 320 MB/s |
+
+- These rates need a USB 3 (SuperSpeed) port and a host that keeps receiving.
+- 16 lines at 200 MHz (400 MB/s) can also be requested, but it is close to the limit of the USB transfer, so data can be lost even in a
+  short capture. Capture again when that happens.
+- What could not be sent because the host fell behind is lost, and the lost positions stay in the result.
 
 ## A. Capture only
 

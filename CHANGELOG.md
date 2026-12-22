@@ -1,6 +1,15 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+- (EN) riscv-dm reset: the answer's flags carry only bit0 (reached), the one bit the specification has. The library's headers no longer hold
+  numbers the specification dropped (`oep::legacy`), and `Ch32Dm::reset()` takes no argument.
+- (JA) riscv-dm の reset で、答えの flags は仕様にある bit0（到達）だけを返す。仕様から消えた番号（`oep::legacy`）をライブラリの
+  ヘッダーから外し、`Ch32Dm::reset()` の引数を無くした。
+- (EN) The capture guide has the CH32H417's fast logic capture: its pins, width, rates and practical limits.
+- (JA) キャプチャの案内に、CH32H417 の高速なロジックのキャプチャ（端子、幅、速さ、実用の上限）を足した。
+- (EN) The specification implemented is oep-spec d859c8f (the rules about versions are rewritten; the rules on the wire and the numbers are the
+  same).
+- (JA) 実装する仕様を oep-spec d859c8f にした（版についての決まりの書き直し。wire の規則と番号は同じ）。
 
 ## 0.0.73
 - (EN) H41x logic stream: when the host goes away during a stream and the plan is released (its lease ends, or the

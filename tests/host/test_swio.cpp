@@ -203,7 +203,7 @@ int main() {
   // resume - 0.0.28+1c940ca answered the confirmed reset status line at 212 ms, and a mode 0 reset ok with line for the
   // requests after it), the reset op waits it out: it answers once the module answers again, within the host's wait ----
   struct Boot { uint32_t boot_us, dark_after_us; };
-  // the hand-over before the confirmation's halt, after the op, and a silent bootloader (from 200 us into its run, or
+  // the hand-over before the op's end, after it, and a silent bootloader (from 200 us into its run, or
   // from the resume on: the resume's acknowledgement is not seen)
   const Boot boots[] = {{500, ~0u}, {30000, ~0u}, {400000, 200}, {400000, 0}};
   const uint8_t kHaltAtReset = reg::target_riscv_dm::kResetModeHaltAtReset;

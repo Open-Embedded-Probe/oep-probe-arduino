@@ -62,14 +62,12 @@ class Ch32Dm {
   bool halt();            // attach + haltreq, waits for allhalted; true at once when already halted
   bool resume();          // one resumereq; ok = the hart left debug mode (allresumeack, or running and not halted)
   // Restart the target from its reset vector and let it run (reset-halt, then resume; the link stays attached).
-  // flags: bit0 released and running, bit1 execution confirmed by a nonzero pc sample (confirm = true: a brief
-  // halt, dpc read, resume); internal only: bit2 the sequence was redone, bit3 a confirmation halt / resume failed (the
-  // reset op answers bit0 and bit1). It answers once the
+  // flags: bit0 released and running; internal only: bit2 the sequence was redone. It answers once the
   // module answers again after the release (a target that restarts itself on the way: awaitModule), at most
   // kResetSettleMs after it started; still silent then, bit0 is cleared (the caller answers status line).
   static constexpr uint32_t kResetSettleMs = limits::kResetSettleMs;   // docs/implementation-limits §1.2
   struct ResetReport { uint8_t flags; uint8_t attempts; uint32_t pc; };
-  ResetReport reset(bool confirm = true);
+  ResetReport reset();
   void detach();          // haltreq and the rest lowered, dmactive kept, lines Hi-Z (target keeps running or stays halted)
   // Memory (hart must be halted). readWords uses the autoexec reader with no per-word poll; cmderr is checked once at
   // the end. Both put s0, s1, a0, a1, DATA1, DATA0 and abstractauto back before returning (§4.5), read back and seen

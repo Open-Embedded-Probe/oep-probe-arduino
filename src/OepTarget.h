@@ -37,9 +37,7 @@ struct DebugPort {
   uint16_t swdio, swclk;   // probe channels, for scan results and the describe pin set (swclk 0xffff: one wire)
   bool connected = false;
   // Host resets of the target that the console marks: riscv-dm's reset and attach's reset TLV.
-  // reset_detail: how the last one was done (mark_detail_reset: 1 ndmreset, 3 attach's reset TLV).
   uint32_t resets = 0;
-  uint8_t reset_detail = 0;
   // Times the connection closed, and whether the last close was the line lost (the console marks link-lost, then
   // closed 4), a host's detach with force (detach, then closed 4: oep-if-debug §2's table) or another detach / release
   // (closed 4).
@@ -58,8 +56,8 @@ struct DebugPort {
   uint8_t pin_owner = owners::kRiscvWire;
   // Who uses the connection (oep-if-common §2): the host through attach, a slot (the settings (core §13)) through its
   // automatic attach or the console its bind opened. A host's detach drops only its own use; the link goes when nobody
-  // uses it, or on a forced detach. The bits are the connections entry's users (registry connection_users).
-  enum : uint8_t { kUserHost = legacy::kConnectionUsersHostSession, kUserSlot = legacy::kConnectionUsersSlot };
+  // uses it, or on a forced detach. The bits stay inside the firmware.
+  enum : uint8_t { kUserHost = 0x01, kUserSlot = 0x02 };
   uint8_t users = 0;
   // console §2.1: the link a console pass-through holds - no OEP connection (no number, not in connections, its
   // pins not claimed); a session's attach makes it give way first (yield).
@@ -182,8 +180,7 @@ class TargetRiscvDm final : public Interface {
     kStepPollTime = reg::target_riscv_dm::kDmiStepPollUs,
   };
   enum : uint8_t {
-    kResetRun = reg::target_riscv_dm::kResetModeRun, kResetRunConfirm = legacy::kResetModeRunVerified,
-    kResetHalt = reg::target_riscv_dm::kResetModeHaltAtReset,
+    kResetRun = reg::target_riscv_dm::kResetModeRun, kResetHalt = reg::target_riscv_dm::kResetModeHaltAtReset,
   };
   TargetRiscvDm(DebugPort &port, uint16_t instance) : instance_(instance) { ports_[0] = &port; }
   // Another wire's port (a probe with two wires, e.g. oep.wire.rvswd and oep.wire.swio): this one interface serves the

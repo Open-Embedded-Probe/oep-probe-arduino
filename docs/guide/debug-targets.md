@@ -21,7 +21,7 @@ any of the pins the probe offers.
 On the debug wire, the RISC-V standard debug module is used. It can halt, run, step one instruction, read and write memory and
 registers, and log through the debug module (`sdi`, `dmdata`, `dmseq`). Flashing is handled by ch32rv, and every family is
 written with the same RAM loader. The authoritative status of flashing per family is ArduinoCore-CH32RV's
-[upload routes](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/upload-routes.ja.md#系列ごとの対応).
+[upload routes](https://github.com/ch32-riscv-ug/ArduinoCore-CH32RV/blob/main/docs/guide/upload-routes.md#support-by-series).
 
 ### Wiring and settings per family
 
