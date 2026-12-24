@@ -15,6 +15,17 @@
 #include <hal/gpio_ll.h>
 #pragma GCC diagnostic pop
 #include <soc/gpio_struct.h>
+#include <soc/soc_caps.h>
+// The CPU's dedicated GPIO (every ESP32 but the classic): a write or a read is an instruction. A GPIO register access
+// takes some 300 ns on the ESP32-P4, and the read of MISO before its edge went into every bit (750 kHz came out at 600).
+#if !defined(CONFIG_IDF_TARGET_ESP32) && defined(SOC_DEDICATED_GPIO_SUPPORTED)
+#define OEP_SPI_DEDIC 1
+#include <driver/dedic_gpio.h>
+#include <driver/gpio.h>
+#include <esp_rom_gpio.h>
+#include <hal/dedic_gpio_cpu_ll.h>
+#include <soc/gpio_sig_map.h>
+#endif
 #endif
 
 namespace oep {
@@ -26,8 +37,13 @@ constexpr uint32_t tickHz() { return 160000000u; }
 #elif defined(ARDUINO_ARCH_ESP32)
 uint32_t tickHz() { return getCpuFrequencyMhz() * 1000000u; }
 inline uint32_t ticks() { return esp_cpu_get_cycle_count(); }
+#if defined(OEP_SPI_DEDIC)
+inline void line(int mask, bool high) { dedic_gpio_cpu_ll_write_mask(static_cast<uint32_t>(mask), high ? static_cast<uint32_t>(mask) : 0); }
+inline bool level(int mask) { return (dedic_gpio_cpu_ll_read_in() & static_cast<uint32_t>(mask)) != 0; }
+#else
 inline void line(int pad, bool high) { gpio_ll_set_level(&GPIO, static_cast<uint32_t>(pad), high ? 1 : 0); }
 inline bool level(int pad) { return gpio_ll_get_level(&GPIO, static_cast<uint32_t>(pad)) != 0; }
+#endif
 #else
 constexpr uint32_t tickHz() { return 1000000u; }
 inline uint32_t ticks() { return micros(); }
@@ -42,10 +58,21 @@ inline bool level(int pad) { return digitalRead(pad) != 0; }
 #define OEP_SPI_TIMED
 #endif
 // A time asked as whole ticks at or above it, and those ticks as ns rounded down: what the line kept at least
-uint32_t cyclesOf(uint32_t ns) { return static_cast<uint32_t>((static_cast<uint64_t>(ns) * tickHz() + 999999999u) / 1000000000u); }
-uint32_t nsOf(uint32_t cycles) { return static_cast<uint32_t>(static_cast<uint64_t>(cycles) * 1000000000u / tickHz()); }
-// A GPIO write takes some 300 ns on the ESP32-P4 (above); one past this was interrupted (sckEdge)
+uint32_t cyclesOf(uint32_t ns, uint32_t hz) { return static_cast<uint32_t>((static_cast<uint64_t>(ns) * hz + 999999999u) / 1000000000u); }
+uint32_t nsOf(uint32_t cycles, uint32_t hz) { return static_cast<uint32_t>(static_cast<uint64_t>(cycles) * 1000000000u / hz); }
+#if !defined(OEP_HOST_FAKE_SPI_BUS)
+// A GPIO write that takes this long was interrupted (sckEdge)
+#if defined(OEP_SPI_DEDIC)
+constexpr uint32_t kLateNs = 100;
+#else
 constexpr uint32_t kLateNs = 1000;
+#endif
+// An edge no later than this after its time counts as on it (sckEdge); under one tick of micros(): 0 there
+constexpr uint32_t kSlackNs = 100;
+#endif
+#if defined(ARDUINO_ARCH_ESP32) && !defined(OEP_HOST_FAKE_SPI_BUS)
+portMUX_TYPE gMux = portMUX_INITIALIZER_UNLOCKED;
+#endif
 constexpr size_t kItem = 14;   // gap_ns setup_ns hold_ns count: a transfer's fixed part, asked and answered
 }  // namespace
 
@@ -121,16 +148,7 @@ bool SpiController::start() {
   started_ = host_bus != nullptr;
   return started_;
 #else
-  sck_pad_ = platformPad(sck_); mosi_pad_ = platformPad(mosi_); miso_pad_ = platformPad(miso_); cs_pad_ = platformPad(cs_);
-  // the levels before the outputs are on: CS inactive (high), SCK at CPOL, MOSI low
-  set(cs_pad_, true);
-  set(sck_pad_, mode_ >> 1);
-  set(mosi_pad_, false);
-  for (const int pad : {cs_pad_, sck_pad_, mosi_pad_}) pinMode(pad, OUTPUT);
-  set(cs_pad_, true);
-  set(sck_pad_, mode_ >> 1);
-  set(mosi_pad_, false);
-  pinMode(miso_pad_, INPUT);   // no pull (fixture §6)
+  if (!takeLines({platformPad(sck_), platformPad(mosi_), platformPad(cs_), platformPad(miso_)})) return false;
   started_ = true;
   return true;
 #endif
@@ -140,6 +158,7 @@ bool SpiController::start() {
 void SpiController::stop() {
   if (started_) {
 #if !defined(OEP_HOST_FAKE_SPI_BUS)
+    giveLines({platformPad(sck_), platformPad(mosi_), platformPad(cs_), platformPad(miso_)});
     for (const int c : {cs_, sck_, mosi_, miso_}) platformGpio(c, kGpioInputFloating);
 #endif
   }
@@ -149,70 +168,143 @@ void SpiController::stop() {
 #if defined(OEP_HOST_FAKE_SPI_BUS)
 
 void SpiController::lineTransfer(bool first, uint32_t gap, uint32_t setup, uint32_t hold, const uint8_t *tx, uint8_t *rx,
-                                 size_t count) {
+                                 size_t count, bool) {
   host_bus->transfer(first, gap, setup, hold, tx, rx, count);
 }
 
 #else
 
-void OEP_SPI_TIMED SpiController::set(int pad, bool high) const { line(pad, high); }
-bool OEP_SPI_TIMED SpiController::miso() const { return level(miso_pad_); }
+void OEP_SPI_TIMED SpiController::set(int l, bool high) const { line(l, high); }
+bool OEP_SPI_TIMED SpiController::miso() const { return level(miso_line_); }
+
+// The pads (SCK, MOSI, CS, MISO) taken: CS high, SCK at CPOL, MOSI low before the outputs are on, MISO an input without a
+// pull (fixture §6). Made on the calling task's core, where every transfer runs (loop()).
+bool SpiController::takeLines(const int (&pads)[4]) {
+  const bool levels[] = {(mode_ >> 1) != 0, false, true};
+#if defined(OEP_SPI_DEDIC)
+  auto preset = [&] { for (int i = 0; i < 3; ++i) gpio_set_level(static_cast<gpio_num_t>(pads[i]), levels[i]); };
+#else
+  auto preset = [&] { for (int i = 0; i < 3; ++i) line(pads[i], levels[i]); };
+#endif
+  preset();
+  for (int i = 0; i < 3; ++i) pinMode(pads[i], OUTPUT);
+  preset();
+  pinMode(pads[3], INPUT);
+#if defined(OEP_SPI_DEDIC)
+  // Into the bundles with the pads held: a new bundle's channels have whatever level was left in them, and the pads would
+  // follow it until ours are written (a pulse on CS).
+  for (int i = 0; i < 3; ++i) gpio_hold_en(static_cast<gpio_num_t>(pads[i]));
+  dedic_gpio_bundle_config_t out = {}, in = {};
+  out.gpio_array = pads;
+  out.array_size = 3;
+  out.flags.out_en = 1;
+  in.gpio_array = pads + 3;
+  in.array_size = 1;
+  in.flags.in_en = 1;
+  dedic_gpio_bundle_handle_t made_out = nullptr, made_in = nullptr;
+  uint32_t out_mask = 0, in_mask = 0;
+  const bool made = dedic_gpio_new_bundle(&out, &made_out) == ESP_OK && dedic_gpio_new_bundle(&in, &made_in) == ESP_OK &&
+                    dedic_gpio_get_out_mask(made_out, &out_mask) == ESP_OK && dedic_gpio_get_in_mask(made_in, &in_mask) == ESP_OK;
+  out_bundle_ = made_out;
+  in_bundle_ = made_in;
+  if (made) {
+    const int first = static_cast<int>(out_mask & (~out_mask + 1));   // the channels follow the pads' order
+    sck_line_ = first; mosi_line_ = first << 1; cs_line_ = first << 2;
+    miso_line_ = static_cast<int>(in_mask);
+    set(sck_line_, levels[0]);
+    set(mosi_line_, levels[1]);
+    set(cs_line_, levels[2]);
+    // the pads' output enable stays the GPIO enable register's (a bundle takes it over: OepRvswdPhy.cpp)
+    for (int i = 0; i < 3; ++i) gpio_ll_set_output_enable_ctrl(&GPIO, static_cast<uint32_t>(pads[i]), false, false);
+  } else {
+    giveLines(pads);
+  }
+  for (int i = 0; i < 3; ++i) gpio_hold_dis(static_cast<gpio_num_t>(pads[i]));
+  return made;
+#else
+  sck_line_ = pads[0]; mosi_line_ = pads[1]; cs_line_ = pads[2]; miso_line_ = pads[3];
+  return true;
+#endif
+}
+
+// The pads back to plain GPIOs, their outputs off (the caller gives them their free state)
+void SpiController::giveLines(const int (&pads)[4]) {
+#if defined(OEP_SPI_DEDIC)
+  for (int i = 0; i < 3; ++i) gpio_ll_output_disable(&GPIO, static_cast<uint32_t>(pads[i]));
+  if (out_bundle_) dedic_gpio_del_bundle(static_cast<dedic_gpio_bundle_handle_t>(out_bundle_));
+  if (in_bundle_) dedic_gpio_del_bundle(static_cast<dedic_gpio_bundle_handle_t>(in_bundle_));
+  out_bundle_ = in_bundle_ = nullptr;
+  for (int i = 0; i < 3; ++i) esp_rom_gpio_connect_out_signal(static_cast<uint32_t>(pads[i]), SIG_GPIO_OUT_IDX, false, false);
+#endif
+  (void)pads;
+  sck_line_ = mosi_line_ = miso_line_ = cs_line_ = -1;
+}
 
 // Until `cycles` ticks after the last edge
 void OEP_SPI_TIMED SpiController::waitFor(uint32_t cycles) {
-  const uint32_t due = edge_ + cycles;
-  while (static_cast<int32_t>(ticks() - due) < 0) {}
+  due_ = edge_ + cycles;
+  while (static_cast<int32_t>(ticks() - due_) < 0) {}
 }
 
-// An SCK edge, its time taken as its write is issued (below). An interrupt between the look at the clock and the write
-// made the edge late and the half after it short, counted from the look: SCK held 0.7 us of a 5 us half after a 9.6 us
-// one (4-2, 100 kHz, a CH32X035 slave, 1 transfer in 3). A write that returns late (kLateNs) was interrupted: then the
-// edge's time is taken after it, so a half only comes out longer - a master may stretch its clock.
+// An SCK edge, waitFor just done. Its time is the one it was due at when it went out within slack_ of it: what the wait's
+// last look at the clock and the read of MISO take then stays out of the next half, and SCK keeps its frequency. An
+// interrupt makes the edge late, and counting from the due time - or from a look before the write - would make the half
+// after it short (SCK held 0.7 us of a 5 us half after a 9.6 us one: 4-2, 100 kHz, a CH32X035 slave, 1 transfer in 3): then
+// its time is the look before the write, or after it when the write itself took late_ or more. So a half comes out short
+// by slack_ at the most, and otherwise only longer - a master may stretch its clock.
 void OEP_SPI_TIMED SpiController::sckEdge(bool high) {
   const uint32_t before = ticks();
-  set(sck_pad_, high);
+  set(sck_line_, high);
   const uint32_t after = ticks();
-  edge_ = after - before >= late_ ? after : before;
+  edge_ = after - before >= late_ ? after : before - due_ > slack_ ? before : due_;
 }
 
 // One CS-framed transfer. Mode = CPOL x 2 + CPHA (fixture §4): with CPHA 0 a bit is on MOSI before its leading edge
 // (the first one right at CS), MISO read at the leading edge; with CPHA 1 a bit goes out at its leading edge and MISO is
 // read at the trailing one. The last edge is a trailing one either way; hold counts from it.
 // MISO is read right before the edge it is read at is issued: the bit has been there since the edge before, and a
-// read after the write (an ESP32's GPIO write returns some 300 ns late) met a slave that puts its next bit out at that
+// read after the write met a slave that puts its next bit out at that
 // edge - a CH32V103 SPI slave at each byte's end, where the probe read every byte's last bit as the next one's first.
-// An SCK edge's time is taken as its write is issued: an ESP32's GPIO write returns some 300 ns after (the P4X), the
-// same for every edge, so counting from its return added that to every half (1 MHz came out at 620 kHz). CS's time is
-// taken after its write returns: setup, hold and gap only come out longer for it, which the answer allows.
+// CS's time is taken after its write returns, and hold counts from after the last edge's: setup, hold and gap only come out
+// longer for it, which the answer allows.
 void OEP_SPI_TIMED SpiController::lineTransfer(bool first, uint32_t gap, uint32_t setup, uint32_t hold, const uint8_t *tx, uint8_t *rx,
-                                 size_t count) {
+                                 size_t count, bool unbroken) {
   const bool cpol = mode_ >> 1, cpha = mode_ & 1, lsb = bit_order_;
   const size_t bits = count * 8;
   auto bitOf = [&](size_t k) { return ((tx[k / 8] >> (lsb ? k % 8 : 7 - k % 8)) & 1) != 0; };
   if (!first) waitFor(gap);   // edge_: the CS rise that ended the transfer before
-  set(cs_pad_, false);
+#if defined(ARDUINO_ARCH_ESP32)
+  if (unbroken) portENTER_CRITICAL(&gMux);
+#else
+  (void)unbroken;
+#endif
+  set(cs_line_, false);
   edge_ = ticks();
   if (!bits) {
     waitFor(setup + hold);
   } else {
     for (size_t k = 0; k < count; ++k) rx[k] = 0;   // not memset: it may sit in flash
-    if (!cpha) set(mosi_pad_, bitOf(0));
+    if (!cpha) set(mosi_line_, bitOf(0));
     waitFor(setup);
     for (size_t k = 0; k < bits; ++k) {
       if (k) waitFor(half_);
       bool in = cpha ? false : miso();   // at the leading edge: read as it is issued
       sckEdge(!cpol);   // the leading edge
-      if (cpha) set(mosi_pad_, bitOf(k));
+      if (cpha) set(mosi_line_, bitOf(k));
       waitFor(half_);
       if (cpha) in = miso();             // at the trailing edge: read as it is issued
       sckEdge(cpol);   // the trailing edge
       if (in) rx[k / 8] |= static_cast<uint8_t>(1u << (lsb ? k % 8 : 7 - k % 8));
-      if (!cpha && k + 1 < bits) set(mosi_pad_, bitOf(k + 1));
+      if (!cpha && k + 1 < bits) set(mosi_line_, bitOf(k + 1));
     }
+    edge_ = ticks();
     waitFor(hold);
   }
-  set(cs_pad_, true);
+  set(cs_line_, true);
   edge_ = ticks();
+#if defined(ARDUINO_ARCH_ESP32)
+  if (unbroken) portEXIT_CRITICAL(&gMux);
+#endif
 }
 
 #endif
@@ -242,20 +334,23 @@ Result SpiController::transfer(const uint8_t *payload, size_t length, uint8_t *o
   if (n == 0) return rejected(kRejectMalformed);
   if (too_long || total > kMaxLength) return unsupportedValue(out, capacity);
   if (!started_) return wrongState(out, capacity);
-  ns += static_cast<uint64_t>(total) * 16 * nsOf(half_);
+  ns += static_cast<uint64_t>(total) * 16 * nsOf(half_, tick_hz_);
   if (ns > static_cast<uint64_t>(kMaxOpMs) * 1000000u) return unsupportedValue(out, capacity);   // past max_op_ms
   if (capacity < 1 + kItem * n + total) return failed();
   out[0] = n;   // n(u8) n x (the times used, count, rx) [TLV]
   at = 1;
   size_t put = 1;
   for (uint8_t t = 0; t < n; ++t) {
-    const uint32_t gap = t ? cyclesOf(getU32(payload + at)) : 0;
-    const uint32_t setup = cyclesOf(getU32(payload + at + 4)), hold = cyclesOf(getU32(payload + at + 8));
+    const uint32_t gap = t ? cyclesOf(getU32(payload + at), tick_hz_) : 0;
+    const uint32_t setup = cyclesOf(getU32(payload + at + 4), tick_hz_), hold = cyclesOf(getU32(payload + at + 8), tick_hz_);
     const uint16_t count = getU16(payload + at + 12);
-    lineTransfer(t == 0, gap, setup, hold, payload + at + kItem, out + put + kItem, count);
-    putU32(out + put, nsOf(gap));
-    putU32(out + put + 4, nsOf(setup));
-    putU32(out + put + 8, nsOf(hold));
+    // A short transfer goes out unbroken: this core's interrupts wait (some us each, in the middle of the bits, otherwise).
+    // Not a long one: the USB and the ticks wait with them.
+    const bool unbroken = static_cast<uint64_t>(setup) + hold + static_cast<uint64_t>(count) * 16 * half_ <= quiet_;
+    lineTransfer(t == 0, gap, setup, hold, payload + at + kItem, out + put + kItem, count, unbroken);
+    putU32(out + put, nsOf(gap, tick_hz_));
+    putU32(out + put + 4, nsOf(setup, tick_hz_));
+    putU32(out + put + 8, nsOf(hold, tick_hz_));
     putU16(out + put + 12, count);
     at += kItem + count;
     put += kItem + count;
@@ -279,14 +374,16 @@ Result SpiController::handle(uint8_t operation, const uint8_t *payload, size_t l
       // float in between moved SCK twice and CS once while CS was high (a target counted them)
       const bool driving = started_;
       mode_ = payload[0]; bit_order_ = payload[1]; transfers_ = 0;
-      const uint32_t cpu = tickHz();
+      const uint32_t cpu = tick_hz_ = tickHz();
+      quiet_ = static_cast<uint32_t>(static_cast<uint64_t>(kUnbrokenNs) * cpu / 1000000000u);
       half_ = (cpu + 2 * clock - 1) / (2 * clock);   // the SCK used: the nearest at or below the one asked
 #if !defined(OEP_HOST_FAKE_SPI_BUS)
-      late_ = cyclesOf(kLateNs) < 2 ? 2 : cyclesOf(kLateNs);   // micros() elsewhere: 2, past one tick's step
+      late_ = cyclesOf(kLateNs, cpu) < 2 ? 2 : cyclesOf(kLateNs, cpu);   // micros() elsewhere: 2, past one tick's step
+      slack_ = static_cast<uint32_t>(static_cast<uint64_t>(kSlackNs) * cpu / 1000000000u);
 #endif
       if (driving) {
 #if !defined(OEP_HOST_FAKE_SPI_BUS)
-        set(sck_pad_, mode_ >> 1);
+        set(sck_line_, mode_ >> 1);
 #endif
       } else if (!start()) {
         stop(); mode_ = bit_order_ = 0; return failed();

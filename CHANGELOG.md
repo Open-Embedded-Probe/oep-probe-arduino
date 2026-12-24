@@ -5,6 +5,12 @@
   numbers the specification dropped (`oep::legacy`), and `Ch32Dm::reset()` takes no argument.
 - (JA) riscv-dm の reset で、答えの flags は仕様にある bit0（到達）だけを返す。仕様から消えた番号（`oep::legacy`）をライブラリの
   ヘッダーから外し、`Ch32Dm::reset()` の引数を無くした。
+- (EN) oep.fixture.spi-controller on an ESP32 other than the classic: SCK on the line is the clock configure answers. Each bit had come out longer by
+  the time MISO's read takes. The gap between transfers of one request follows the time asked more closely, and a
+  short transfer (setup to hold up to 150 us) goes out without an interrupt stretching a bit.
+- (JA) oep.fixture.spi-controller（クラシック以外の ESP32）: 線に出る SCK が configure の答えの速さになった。これまでは MISO を読む時間の分、
+  1 ビットごとに長くなっていた。1 つの要求の中の転送の間隔も、頼んだ時間により近くなった。短い転送（setup から hold まで 150 us 以内）は、
+  割り込みで途中のビットが伸びない。
 - (EN) The capture guide has the CH32H417's fast logic capture: its pins, width, rates and practical limits.
 - (JA) キャプチャの案内に、CH32H417 の高速なロジックのキャプチャ（端子、幅、速さ、実用の上限）を足した。
 - (EN) The specification implemented is oep-spec d859c8f (the rules about versions are rewritten; the rules on the wire and the numbers are the

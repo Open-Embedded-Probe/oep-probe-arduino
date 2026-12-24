@@ -11,9 +11,9 @@
 // request run back to back, CS's gap / setup / hold each at least the time asked: the host's round trip never sits
 // between them, so a target's boundaries (CS to the first clock, CS to CS) are measured in one request.
 //
-// The lines are GPIOs, a transfer at a time (lineTransfer), every edge timed from the edge before: on an ESP32 the GPIO
-// registers and the CPU's cycle counter, elsewhere (RP2, CH32) the Arduino pin calls and micros() (1 us steps, up to
-// 250 kHz). A time is whole ticks at or above the one asked, and the value answered is those ticks in ns, rounded down (an interrupt only makes a time longer, which the answer allows: at least what it
+// The lines are GPIOs, a transfer at a time (lineTransfer), every edge at its time from the edge before: on an ESP32 the
+// CPU's cycle counter and its dedicated GPIO (the classic ESP32, which has none: the GPIO registers), elsewhere (RP2,
+// CH32) the Arduino pin calls and micros() (1 us steps, up to 250 kHz). A time is whole ticks at or above the one asked, and the value answered is those ticks in ns, rounded down (an interrupt only makes a time longer, which the answer allows: at least what it
 // says). An SCK half an interrupt stretched is longer too (the clock is the controller's). OEP_HOST_FAKE_SPI_BUS: a host
 // test's target answers the transfers (SpiHostBus).
 #pragma once
@@ -39,8 +39,7 @@ class SpiController final : public Interface {
   enum Role : uint8_t { kRoleSck = 1, kRoleMosi = 2, kRoleMiso = 3, kRoleCs = 4 };
   static constexpr size_t kMaxLength = 256;   // the bytes of one request's transfers
 #if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32P4)
-  // the P4's GPIO reads and writes take some 300 ns each, a half of SCK holds a write and a read: the bench (P4X, the
-  // lines captured) kept 750 kHz, and 1 MHz asked came out at 768 kHz
+  // the bench (the lines captured) kept it in every mode
   static constexpr uint32_t kMaxClockHz = 750000;
 #elif defined(ARDUINO_ARCH_ESP32) || defined(OEP_HOST_FAKE_SPI_BUS)
   static constexpr uint32_t kMaxClockHz = 2000000;   // the classic ESP32: not measured (its sampler cannot see it)
@@ -49,6 +48,8 @@ class SpiController final : public Interface {
 #endif
   static constexpr uint32_t kMinClockHz = 1000;
   static constexpr uint32_t kMaxDelayNs = 100000000;   // 100 ms: gap, setup or hold, well inside max_op_ms
+  // An ESP32: a transfer (setup to hold) no longer than this is not interrupted
+  static constexpr uint32_t kUnbrokenNs = 150000;
   static constexpr uint8_t kModes = 0x0f;   // all four
 
   enum : uint8_t {
@@ -84,20 +85,28 @@ class SpiController final : public Interface {
   int sck_ = -1, mosi_ = -1, miso_ = -1, cs_ = -1;
   uint8_t mode_ = 0, bit_order_ = 0;
   bool started_ = false;
-  uint32_t half_ = 0;   // a half SCK period, CPU cycles
+  uint32_t tick_hz_ = 1;   // tickHz() at configure: on the P4 asking it takes tens of us
+  uint32_t quiet_ = 0;   // kUnbrokenNs in ticks
+  uint32_t half_ = 0;   // a half SCK period, ticks
   uint32_t transfers_ = 0;
 #if !defined(OEP_HOST_FAKE_SPI_BUS)
-  int sck_pad_ = -1, mosi_pad_ = -1, miso_pad_ = -1, cs_pad_ = -1;
+  int sck_line_ = -1, mosi_line_ = -1, miso_line_ = -1, cs_line_ = -1;   // a pad, or its dedicated GPIO channel's mask
+  void *out_bundle_ = nullptr, *in_bundle_ = nullptr;   // dedic_gpio_bundle_handle_t, where the chip has it
   uint32_t edge_ = 0;   // the tick count at the last edge
+  uint32_t due_ = 0;    // the tick count waitFor waited for
   uint32_t late_ = 0;   // a GPIO write that returns this many ticks or more after it began was interrupted (sckEdge)
+  uint32_t slack_ = 0;  // an edge this many ticks after its time, or fewer, counts as on it (sckEdge)
+  bool takeLines(const int (&pads)[4]);
+  void giveLines(const int (&pads)[4]);
   void waitFor(uint32_t cycles);
-  void set(int pad, bool high) const;
+  void set(int line, bool high) const;
   void sckEdge(bool high);
   bool miso() const;
 #endif
   bool start();
   void stop();
-  void lineTransfer(bool first, uint32_t gap, uint32_t setup, uint32_t hold, const uint8_t *tx, uint8_t *rx, size_t count);
+  void lineTransfer(bool first, uint32_t gap, uint32_t setup, uint32_t hold, const uint8_t *tx, uint8_t *rx, size_t count,
+                    bool unbroken);
   Result transfer(const uint8_t *payload, size_t length, uint8_t *out, size_t capacity);
 };
 
