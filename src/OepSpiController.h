@@ -93,15 +93,10 @@ class SpiController final : public Interface {
   int sck_line_ = -1, mosi_line_ = -1, miso_line_ = -1, cs_line_ = -1;   // a pad, or its dedicated GPIO channel's mask
   void *out_bundle_ = nullptr, *in_bundle_ = nullptr;   // dedic_gpio_bundle_handle_t, where the chip has it
   uint32_t edge_ = 0;   // the tick count at the last edge
-  uint32_t due_ = 0;    // the tick count waitFor waited for
   uint32_t late_ = 0;   // a GPIO write that returns this many ticks or more after it began was interrupted (sckEdge)
   uint32_t slack_ = 0;  // an edge this many ticks after its time, or fewer, counts as on it (sckEdge)
   bool takeLines(const int (&pads)[4]);
   void giveLines(const int (&pads)[4]);
-  void waitFor(uint32_t cycles);
-  void set(int line, bool high) const;
-  void sckEdge(bool high);
-  bool miso() const;
 #endif
   bool start();
   void stop();
