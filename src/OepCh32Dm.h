@@ -61,7 +61,8 @@ class Ch32Dm {
   bool probe(uint32_t &dmstatus);
   bool halt();            // attach + haltreq, waits for allhalted; true at once when already halted
   bool resume();          // one resumereq; ok = the hart left debug mode (allresumeack, or running and not halted)
-  // Restart the target from its reset vector and let it run (reset-halt, then resume; the link stays attached).
+  // Restart the target from its reset vector and let it run: one system reset (resetRun), or, when that did not come,
+  // reset-halt, then resume. The link stays attached.
   // flags: bit0 released and running; internal only: bit2 the sequence was redone. It answers once the
   // module answers again after the release (a target that restarts itself on the way: awaitModule), at most
   // kResetSettleMs after it started; still silent then, bit0 is cleared (the caller answers status line).
@@ -121,7 +122,12 @@ class Ch32Dm {
   bool resetHalt(uint32_t &dpc);
   // systemReset: the PFIC's system reset from the halted hart, haltreq held; resetHalt's first step (oep-if-debug §4.3).
   bool systemReset();
-  uint32_t reset_ram_[4] = {};   // systemReset's program words: the RAM they took, put back after the reset
+  // Where its program goes: in the stack or .bss of every image, whose start-up or first calls write over it - not at
+  // the RAM's start, where an image without initialized data keeps what outlives a reset (.noinit), nor at its end,
+  // where bootloaders keep a mark (TinyUF2's double tap). In the 2 KB of the smallest part (CH32V003).
+  static constexpr uint32_t kResetProgramAt = 0x20000700u;
+  static constexpr size_t kResetWords = 7;
+  uint32_t reset_ram_[kResetWords] = {};   // systemReset's program words: the RAM they took, put back after resetHalt's
   bool reset_ram_kept_ = false;
   // step: one instruction with dcsr.step, resumed exactly once (a re-issued resume would step twice), the
   // privilege level left as it is; moved = dpc changed (the CH32L103 raises no allresumeack to go by). end (oep-if-debug
@@ -202,6 +208,12 @@ class Ch32Dm {
   // acknowledged) and the link to bring back in step. status: the last DMSTATUS that answered.
   enum ModuleWait : uint8_t { kModuleThere, kModuleBack, kModuleGone };
   ModuleWait awaitModule(uint32_t until_ms, uint32_t &status);
+  void giveResetRam();       // the RAM of systemReset's program back (the hart halted)
+  void prepareReset();       // before a reset: the slowest speed, nothing kept of before
+  void awaitSystemReset();   // after systemReset: quiet until the reset has come, then the link brought back
+  // reset()'s way: the system reset alone, the target running from it; no reset came; or the module silent after it
+  enum ResetRun : uint8_t { kResetRunning, kResetNone, kResetSilent };
+  ResetRun resetRun(uint32_t settle_end);
   bool waitAbstract();
   // PHY re-sync + abstract-command block back to a known state (clear_auto false: abstractauto left as it is - keepAuto
   // has not read it yet)

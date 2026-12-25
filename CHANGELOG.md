@@ -5,6 +5,13 @@
   numbers the specification dropped (`oep::legacy`), and `Ch32Dm::reset()` takes no argument.
 - (JA) riscv-dm の reset で、答えの flags は仕様にある bit0（到達）だけを返す。仕様から消えた番号（`oep::legacy`）をライブラリの
   ヘッダーから外し、`Ch32Dm::reset()` の引数を無くした。
+- (EN) riscv-dm reset to run (mode 0) resets the target once. It had made a second reset right after the first, which a bootloader that looks
+  for a double tap (TinyUF2 on a CH32X035) took as one: it stayed in the bootloader and the sketch did not start. The reset takes 28 bytes
+  of the target's RAM at 0x20000700, which mode 0 does not put back (the image is running). Reset to halt (mode 1) still makes two resets.
+- (JA) riscv-dm の reset の「走らせる」（mode 0）は、target を 1 回だけリセットする。これまでは続けて 2 回リセットしていたので、2 度押しを
+  見るブートローダー（CH32X035 の TinyUF2）がそこに留まり、スケッチが始まらなかった。リセットのために target の RAM の
+  0x20000700 から 28 バイトを使い、mode 0 では元に戻さない（イメージがもう走っているため）。「止める」（mode 1）は今までどおり 2 回の
+  リセットになる。
 - (EN) oep.fixture.spi-controller on an ESP32 other than the classic: SCK on the line is the clock configure answers. Each bit had come out longer by
   the time MISO's read takes. The gap between transfers of one request follows the time asked more closely, and a
   short transfer (setup to hold up to 150 us) goes out without an interrupt stretching a bit.
@@ -13,9 +20,9 @@
   割り込みで途中のビットが伸びない。
 - (EN) The capture guide has the CH32H417's fast logic capture: its pins, width, rates and practical limits.
 - (JA) キャプチャの案内に、CH32H417 の高速なロジックのキャプチャ（端子、幅、速さ、実用の上限）を足した。
-- (EN) The specification implemented is oep-spec d859c8f (the rules about versions are rewritten; the rules on the wire and the numbers are the
+- (EN) The specification implemented is oep-spec 2480d52 (the rules about versions are rewritten; reset to run is one reset; the numbers are the
   same).
-- (JA) 実装する仕様を oep-spec d859c8f にした（版についての決まりの書き直し。wire の規則と番号は同じ）。
+- (JA) 実装する仕様を oep-spec 2480d52 にした（版についての決まりの書き直しと、「走らせる」リセットは 1 回という規則。番号は同じ）。
 
 ## 0.0.73
 - (EN) H41x logic stream: when the host goes away during a stream and the plan is released (its lease ends, or the

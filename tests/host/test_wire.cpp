@@ -186,16 +186,19 @@ class FakePhy final : public DmiPhy {
   // communication") - and a read answers the value of the read before it.
   int glitch_at = -1, glitch_at2 = -1, glitches = 0, glitched_reads = 0, glitched_writes = 0;
   bool glitch_parity = false;
-  // The system reset (oep-if-debug §4.3), with model_block: a resumereq into the probe's reset program at 0x20000000
-  // (the count, the store, j .) with interrupts off in machine mode stores a1 to a0; a store of KEY3 | SYSRESET to
+  // The system reset (oep-if-debug §4.3), with model_block: a resumereq into the probe's reset program at
+  // Ch32Dm::kResetProgramAt (the count, the store, a count, ebreak) with interrupts off in machine mode stores a1 to a0; a store of KEY3 | SYSRESET to
   // PFIC_CFGR resets the system - periph (a peripheral's state) back to 0, havereset, the hart running from its vector -
   // after reset_after_us, and any access within quiet_us of the resume is counted (the probe must stay silent then).
-  int system_resets = 0, accesses_in_reset = 0;
+  // ndmresets: DMCONTROL writes that raise ndmreset. no_system_reset: the reset does not come and the program ends in its
+  // ebreak, the hart halted (ebreakm set). quiet_reset: no havereset for it (a CH32X035's module).
+  int system_resets = 0, accesses_in_reset = 0, ndmresets = 0;
+  bool no_system_reset = false, quiet_reset = false;
   uint32_t periph = 0, reset_resumed_us = 0, reset_quiet_us = 0;
   bool resetProgram() const {
-    static const uint32_t kProgram[] = {0xfff28293u, 0xfe029ee3u, 0x00b52023u, 0x0000006fu};
-    for (uint32_t i = 0; i < 4; ++i) {
-      const auto it = mem.find(0x20000000u + 4 * i);
+    static const uint32_t kProgram[] = {0xfff28293u, 0xfe029ee3u, 0x00b52023u, 0x000012b7u, 0xfff28293u, 0xfe029ee3u, 0x00100073u};
+    for (uint32_t i = 0; i < Ch32Dm::kResetWords; ++i) {
+      const auto it = mem.find(Ch32Dm::kResetProgramAt + 4 * i);
       if (it == mem.end() || it->second != kProgram[i]) return false;
     }
     return true;
@@ -337,20 +340,23 @@ class FakePhy final : public DmiPhy {
     }
     if (address == 0x10) {
       const bool blocked = haltreq_blocks_resume && (dmcontrol & (1u << 31));
+      if ((value & 2u) && !(dmcontrol & 2u)) ++ndmresets;
       dmcontrol = value;
       hartsel = value & 0x07ffffc0u;
       const bool was = halted;
       if ((value & (1u << 31)) && !ignore_halt) { halted = true; resumeack = false; }
-      if ((value & (1u << 30)) && !ignore_resume && !blocked && model_block && dpc == 0x20000000u && resetProgram()) {
+      if ((value & (1u << 30)) && !ignore_resume && !blocked && model_block && dpc == Ch32Dm::kResetProgramAt && resetProgram()) {
         // the probe's reset program: run only as the probe set it up (machine mode, interrupts off)
-        if ((dcsr & 3u) == 3u && !(mstatus & 8u) && gpr[10] == 0xE000E048u && gpr[11] == 0xBEEF0080u) {
+        const bool resets = !no_system_reset && (dcsr & 3u) == 3u && !(mstatus & 8u) && gpr[10] == 0xE000E048u && gpr[11] == 0xBEEF0080u;
+        if (resets) {
           ++system_resets;
           periph = 0;
-          havereset = true;
+          havereset = !quiet_reset;
+          dcsr = 0x40000000u;           // back to its reset value: ebreakm 0
           reset_resumed_us = micros();
           reset_quiet_us = 20000;   // the program's count and the reset: no frame expected meanwhile
         }
-        halted = false;
+        halted = !resets && (dcsr & 0x8000u);
         resumeack = true;
         dmcontrol = value;
         return;
@@ -852,8 +858,8 @@ int main() {
     phy.mem.clear();
     phy.mstatus = 0x88;                     // interrupts on, as a sketch leaves them
     phy.dcsr = 0x40000000u;                 // prv 0
-    const uint32_t kept[4] = {0x11223344u, 0x55667788u, 0x99aabbccu, 0xddeeff00u};
-    for (uint32_t i = 0; i < 4; ++i) phy.mem[0x20000000u + 4 * i] = kept[i];
+    const uint32_t kept[Ch32Dm::kResetWords] = {0x11223344u, 0x55667788u, 0x99aabbccu, 0xddeeff00u, 1, 2, 3};
+    for (uint32_t i = 0; i < Ch32Dm::kResetWords; ++i) phy.mem[Ch32Dm::kResetProgramAt + 4 * i] = kept[i];
     phy.periph = 1;                         // a peripheral the last image left on
     phy.system_resets = phy.accesses_in_reset = 0;
     Result r = call(wire_fixed, WireRvswd::kOpAttach, attachRequest(1), out);
@@ -862,9 +868,40 @@ int main() {
     r = call(riscv, TargetRiscvDm::kOpReset, cat(conn, {reg::target_riscv_dm::kResetModeHaltAtReset}), out);
     CHECK(ok(r) && out[1] == reg::target_riscv_dm::kResetFlagsReached && phy.halted);
     CHECK(phy.system_resets == 1 && phy.periph == 0 && phy.accesses_in_reset == 0);
-    bool ram_back = true;
-    for (uint32_t i = 0; i < 4; ++i) ram_back = ram_back && phy.mem[0x20000000u + 4 * i] == kept[i];
-    CHECK(ram_back);
+    auto ramBack = [&]() {
+      for (uint32_t i = 0; i < Ch32Dm::kResetWords; ++i)
+        if (phy.mem[Ch32Dm::kResetProgramAt + 4 * i] != kept[i]) return false;
+      return true;
+    };
+    CHECK(ramBack());
+    CHECK(phy.ndmresets == 1);
+    // mode 0: the system reset alone - one reset, no ndmreset after it (a second one right after is a double tap to a
+    // bootloader that looks for it: TinyUF2 on a CH32X035 stayed in the bootloader) - from the halted hart and from a
+    // running one, the havereset acknowledged, haltreq down
+    for (const bool quiet : {false, true}) {
+      for (const bool from_halt : {true, false}) {
+        phy.quiet_reset = quiet;                 // a module that raises havereset for it, or not (a CH32X035's)
+        if (from_halt) { r = call(riscv, TargetRiscvDm::kOpHalt, conn, out); CHECK(ok(r) && phy.halted); }
+        phy.periph = 1;
+        phy.mstatus = 0x88;
+        phy.dcsr = 0x40000000u;
+        phy.system_resets = phy.accesses_in_reset = phy.ndmresets = 0;
+        r = call(riscv, TargetRiscvDm::kOpReset, cat(conn, {reg::target_riscv_dm::kResetModeRun}), out);
+        CHECK(ok(r) && out.size() == 6 && out[1] == reg::target_riscv_dm::kResetFlagsReached && getU32(&out[2]) == 0);
+        CHECK(phy.system_resets == 1 && phy.ndmresets == 0 && phy.accesses_in_reset == 0);
+        CHECK(phy.periph == 0 && !phy.halted && !phy.havereset && !(phy.dmcontrol & (1u << 31)));
+      }
+    }
+    phy.quiet_reset = false;
+    // the reset did not come (the program ran, nothing reset): the RAM back, the ndmreset way, still answered ok and running
+    for (uint32_t i = 0; i < Ch32Dm::kResetWords; ++i) phy.mem[Ch32Dm::kResetProgramAt + 4 * i] = kept[i];
+    phy.reset_quiet_us = 0;
+    phy.system_resets = phy.ndmresets = 0;
+    phy.no_system_reset = true;
+    r = call(riscv, TargetRiscvDm::kOpReset, cat(conn, {reg::target_riscv_dm::kResetModeRun}), out);
+    CHECK(ok(r) && out.size() == 6 && out[1] == reg::target_riscv_dm::kResetFlagsReached);
+    CHECK(phy.system_resets == 0 && phy.ndmresets == 1 && !phy.halted && ramBack());
+    phy.no_system_reset = false;
     phy.reset_quiet_us = 0;
     phy.mstatus = 0;
     phy.dcsr = 0;

@@ -49,8 +49,11 @@ only the CPU but also the peripherals go back to their initial values, so a newl
 previous application's peripheral settings (timers, interrupts, UART and so on).
 
 - On CH32 the PFIC system reset is used. The NRST line is not used.
-- A reset done while halted stops at the first instruction after the reset.
-- For this the probe temporarily uses the first 16 bytes of the peer's RAM, and restores them afterwards.
+- A reset to run resets the peer once.
+- A reset to halt stops at the first instruction after the reset. This one resets the peer twice in a row. To start an
+  application through a bootloader that enters its update mode on a double tap of reset (TinyUF2 and so on), use a reset to run.
+- For this the probe uses 28 bytes of the peer's RAM from 0x20000700. A reset to halt restores them afterwards. A reset to run
+  does not, so values in this range do not survive the reset.
 - To reset with the NRST line, use attach's reset (connecting while holding reset).
 
 ### Wiring tips

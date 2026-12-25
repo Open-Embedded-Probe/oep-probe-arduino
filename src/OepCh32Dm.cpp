@@ -689,14 +689,51 @@ Ch32Dm::ModuleWait Ch32Dm::awaitModule(uint32_t until_ms, uint32_t &status) {
   return kModuleBack;
 }
 
+// The system reset alone (mode 0, oep-if-debug §4.3): the target restarts once and runs, with no stop in between. A
+// second reset right after the first is a double tap to a bootloader that looks for one (TinyUF2 on a CH32X035 marks
+// its RAM, waits 0.5 s and stays in the bootloader when it finds the mark again), and the sketch never started.
+// Afterwards the module is waited for (awaitModule, until settle_end), its havereset acknowledged and the link tuned on
+// the running target. The RAM the reset's program took is not put back: the image is already running on it.
+// kResetNone: no reset came (its program was not seen to land, or the hart is halted at the program's end).
+Ch32Dm::ResetRun Ch32Dm::resetRun(uint32_t settle_end) {
+  if (!attach()) return kResetNone;
+  if (!halted_) halt();
+  prepareReset();
+  if (!systemReset()) return kResetNone;
+  awaitSystemReset();
+  uint32_t status = 0;
+  if (awaitModule(settle_end, status) == kModuleGone) return kResetSilent;
+  if (dmHalted(status) && !(status & (3u << 18))) {   // no reset: the program ended
+    settleHalted(false);
+    giveResetRam();
+    return kResetNone;
+  }
+  reset_ram_kept_ = false;
+  halted_ = false;                         // no halt of the probe's is held (ackHaveReset keeps haltreq only then)
+  ackHaveReset();
+  retune();                                // at the clock the image runs on by now
+  steady();
+  // a hand-over to the application meanwhile: waited out as well
+  if (!(readStatusSure(status) && dmVersionKnown(status)) && awaitModule(settle_end, status) == kModuleGone)
+    return kResetSilent;
+  halted_ = dmHalted(status);
+  return halted_ ? kResetNone : kResetRunning;
+}
+
+// The RAM systemReset's program took, put back on the halted hart.
+void Ch32Dm::giveResetRam() {
+  if (reset_ram_kept_) writeWordsFast(kResetProgramAt, reset_ram_, kResetWords);
+  reset_ram_kept_ = false;
+}
+
 Ch32Dm::ResetReport Ch32Dm::reset() {
-  // Stop the hart at its reset vector (resetHalt: haltreq held through ndmreset, at the slowest speed, retuned once
-  // stopped), then let it run. The link stays attached the whole way. The old sequence - ndmreset with the hart
-  // running, then letting go of the bus and attaching again (a wake burst each time) to release and to confirm it -
+  // The system reset alone first (resetRun: one reset, the target running from it). When that did not come: stop the
+  // hart at its reset vector (resetHalt: haltreq held through ndmreset, at the slowest speed, retuned once stopped),
+  // then let it run. The link stays attached the whole way. An ndmreset with the hart
+  // running, then letting go of the bus and attaching again (a wake burst each time) to release and to confirm it,
   // came through first time in only 9 of 20 resets on the CH32L103 and failed 5, while reset-halt + resume ran
-  // 20 of 20 on the L103, the X035 and the V003 alike (2026-09-25). Stopping at the vector first also takes care of
-  // the X035's parked-at-vector resets.
-  // The procedure is redone at most limits::kResetRetries (1) times (this implementation's choice, oep-if-debug §4.3).
+  // 20 of 20 on the L103, the X035 and the V003 alike (2026-09-25).
+  // That procedure is redone at most limits::kResetRetries (1) times (this implementation's choice, oep-if-debug §4.3).
   //
   // A target may restart itself on its way out of the reset: a CH32V003 that boots through its bootloader (BOOT_MODE
   // set, as after a power-on) runs it from the vector and then hands over to the application with a system reset; its
@@ -711,6 +748,11 @@ Ch32Dm::ResetReport Ch32Dm::reset() {
   ResetReport report = {0, 0, 0};
   cmderr_ = 0;   // a cmderr of this reset's own abstract commands says fault (§4.3)
   const uint32_t settle_end = millis() + kResetSettleMs;
+  switch (resetRun(settle_end)) {
+    case kResetRunning: report.flags = 1; return report;
+    case kResetSilent: return report;
+    case kResetNone: break;
+  }
   for (uint8_t attempt = 1; attempt <= 1 + limits::kResetRetries; ++attempt) {
     report.attempts = attempt;
     if (attempt > 1) report.flags |= 4;                     // redone
@@ -1107,18 +1149,21 @@ bool Ch32Dm::ackHaveReset() {
 // the resume (11 ms at the 8 MHz a part starts on), with no abstract command under way and while the probe sends nothing.
 // Run as an abstract command from the program buffer, the reset cut the command, and a CH32V103 answered every frame
 // after with status 2 (failed) until its power went. false: the program, a register or dpc was not seen to land (the
-// hart is left halted, no reset requested). True does not wait.
+// hart is left halted, no reset requested). True does not wait. A reset that does not come leaves the hart halted: the
+// program counts once more after the store and ends in an ebreak, dcsr.ebreakm set (the reset clears dcsr). So the hart
+// running afterwards says the reset came - a CH32X035's module raises no havereset for it.
 bool Ch32Dm::systemReset() {
   uint32_t id = 0;
   const bool sctlr = readDmiSure(0x7f, id) && id != 0xffffffffu && ((id >> 20) == 0x03bu || (id >> 20) == 0x205u);
   const uint32_t address = sctlr ? 0xE000ED10u : 0xE000E048u;      // PFIC_SCTLR : PFIC_CFGR
   const uint32_t value = sctlr ? 0x80000000u : 0xBEEF0080u;        // SYSRESET : KEY3 | SYSRESET
-  // addi t0, t0, -1; bnez t0, -4; sw a1, 0(a0); j .
-  static const uint32_t kProgram[] = {0xfff28293u, 0xfe029ee3u, 0x00b52023u, 0x0000006fu};
-  constexpr size_t kWords = sizeof kProgram / sizeof kProgram[0];
-  constexpr uint32_t kAt = 0x20000000u, kCount = 30000;
+  // addi t0, t0, -1; bnez t0, -4; sw a1, 0(a0); lui t0, 1; addi t0, t0, -1; bnez t0, -4; ebreak
+  static const uint32_t kProgram[kResetWords] = {0xfff28293u, 0xfe029ee3u, 0x00b52023u, 0x000012b7u,
+                                                 0xfff28293u, 0xfe029ee3u, 0x00100073u};
+  constexpr size_t kWords = kResetWords;
+  constexpr uint32_t kAt = kResetProgramAt, kCount = 30000;
   if (!halted_ && !halt()) return false;
-  // the words the program takes, read first: put back once the hart is stopped after the reset (restoreResetRam)
+  // the words the program takes, read first: put back once the hart is stopped after the reset (giveResetRam)
   if (!readWords(kAt, reset_ram_, kWords)) return false;
   reset_ram_kept_ = true;
   auto undo = [&]() {   // no reset requested after all: the RAM back as it was
@@ -1131,7 +1176,7 @@ bool Ch32Dm::systemReset() {
     return undo();
   uint32_t dcsr = 0, mstatus = 0;
   if (!held([&] {
-        return readRegisterSure(0x07b0, dcsr) && writeRegisterSeen(0x07b0, dcsr | 0x3u, 0x3u) &&
+        return readRegisterSure(0x07b0, dcsr) && writeRegisterSeen(0x07b0, dcsr | 0x8003u, 0x8003u) &&
                readRegisterSure(0x0300, mstatus) && writeRegisterTaken(0x0300, mstatus & ~0x8u) &&
                writeRegisterSeen(0x1005, kCount) && writeRegisterSeen(0x100a, address) &&
                writeRegisterSeen(0x100b, value) && writeRegisterSeen(0x07b1, kAt);
@@ -1144,34 +1189,46 @@ bool Ch32Dm::systemReset() {
   return true;
 }
 
+// What every reset does first, the hart halted: abstractauto off, the slowest speed, nothing of before wanted back. The
+// part leaves reset on its default clock, slower than a sketch that raised it, and at the speed attach() tuned to the
+// sketch the release was garbled and the hart ran into its image (2026-09-24, CH32X035 from a running sketch: 0 of 28 at
+// the vector; at the slowest period 28 of 28, as through a WCH-LinkE). So a reset runs at the slowest period and the
+// link is tuned again after it.
+void Ch32Dm::prepareReset() {
+  phy_.write(kAbstractAuto, 0);
+  phy_.useSafeSpeed();
+  kept_ = gprs_kept_ = false;              // the target starts over: nothing of before is wanted back
+  others_stopped_ = 0;                     // the other harts started over too: not run again by the probe
+}
+
+// After systemReset: the lines stay driven and quiet for kSystemResetQuietMs - an exchange the resetting module does
+// not answer would let them go, and a CH32V103 then fails every frame until its power goes - at a speed the part's
+// default clock follows (DmiPhy::useResetSpeed), and the link is brought back (a CH32V003's module loses its
+// configuration and dmactive with the system reset). The image has run for a moment by then.
+void Ch32Dm::awaitSystemReset() {
+  phy_.useResetSpeed();
+  delay(kSystemResetQuietMs);
+  relink();
+}
+
 bool Ch32Dm::resetHalt(uint32_t &dpc) {
   dpc = 0;
   cmderr_ = 0;
   if (!attach()) return false;
   if (!halted_) halt();                    // ndmreset on a running hart left it stopped oddly (2026-09-22)
-  phy_.write(kAbstractAuto, 0);
-  // haltreq is held through the reset, so the hart comes out of it into debug mode - provided the writes land. The
-  // part leaves reset on its default clock, slower than a sketch that raised it, and at the speed attach() tuned to
-  // the sketch the release was garbled and the hart ran into its image (2026-09-24, CH32X035 from a running
-  // sketch: 0 of 28 at the vector; at the slowest period 28 of 28, as through a WCH-LinkE). So run the reset at
-  // the slowest period and tune the link again once the hart has stopped. A DMSTATUS without version 2 or 3 is noise.
-  phy_.useSafeSpeed();
-  kept_ = gprs_kept_ = false;              // the target starts over: nothing of before is wanted back
-  others_stopped_ = 0;                     // the other harts started over too: not run again by the probe
+  // haltreq is held through the ndmreset, so the hart comes out of it into debug mode - provided the writes land
+  // (prepareReset). A DMSTATUS without version 2 or 3 is noise.
+  prepareReset();
   // The system reset first (oep-if-debug §4.3: the peripherals back to their reset values as well). ndmreset alone
   // restarts the hart and leaves them as the last image set them: a CH32V103 started a new image with the old one's
   // SysTick and USART1 running and trapped on its first interrupt's mret (bench, 80f1b2d80a34 v103evt: an upload
-  // from another sketch, 4 in 16). Then the lines stay driven and quiet for kSystemResetQuietMs - an exchange the
-  // resetting module does not answer would let them go, and a CH32V103 then fails every frame until its power goes -
-  // at a speed the part's default clock follows, and the link is brought back. The image has run for a moment by then;
-  // it is stopped, and the ndmreset below stops the hart before its first instruction with the peripherals as the
-  // system reset left them (a CH32V003's module loses its configuration and dmactive with the system reset).
+  // from another sketch, 4 in 16). The image has run for a moment when the link is back (awaitSystemReset); it is
+  // stopped, and the ndmreset below stops the hart before its first instruction with the peripherals as the
+  // system reset left them.
   if (systemReset()) {
-    phy_.useResetSpeed();                  // the part comes back on its default clock (DmiPhy::useResetSpeed)
-    delay(kSystemResetQuietMs);
-    relink();
+    awaitSystemReset();
     // the image started after the reset: stopped for the ndmreset below, and the RAM the program took put back
-    if (halt() && reset_ram_kept_) writeWordsFast(0x20000000u, reset_ram_, sizeof reset_ram_ / sizeof reset_ram_[0]);
+    if (halt()) giveResetRam();
     reset_ram_kept_ = false;
   }
   phy_.write(kDmControl, 0x80000003);      // haltreq | ndmreset | dmactive
