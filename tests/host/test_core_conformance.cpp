@@ -268,6 +268,30 @@ static void testOps() {
   CHECK(!ep.add(none));
 }
 
+// oep-if-link §2: a probe whose answer buffer is shorter than max_frame (the P4's) answers source with what one answer
+// holds, the same at every length past it, and takes a sink of max_frame - 12 all the same.
+static void testSourceOfAShortAnswerBuffer() {
+  MemStream s;
+  static uint8_t rx[1200], tx[300];
+  Endpoint ep(s, rx, sizeof rx, tx, sizeof tx, {1024, 4096, 4}, Endpoint::kVendorBulk, 0);
+  Link link(ep);
+  ep.add(link);
+  const size_t most = sizeof tx - 5 - 2;   // the answer's header and len
+  uint16_t corr = 1;
+  for (uint32_t length : {uint32_t(0), uint32_t(1), uint32_t(most - 1), uint32_t(most), uint32_t(most + 1), uint32_t(1024 - 7),
+                          uint32_t(0xffffffff)}) {
+    const size_t n = length < most ? length : most;
+    const Bytes r = exchange(ep, s, false, request(corr++, 1, reg::probe_link::kOpSource, u32(length)));
+    CHECK(r.size() == 5 + 2 + n && r[3] == kResolutionCompleted && r[4] == 0);
+    CHECK((r[5] | r[6] << 8) == static_cast<int>(n));
+    for (size_t k = 0; k < n; ++k) CHECK(r[7 + k] == uint8_t(k));
+  }
+  Bytes sink = {uint8_t(1024 - 12), uint8_t((1024 - 12) >> 8)};
+  sink.resize(2 + 1024 - 12, 0x5a);
+  const Bytes r = exchange(ep, s, false, request(corr, 1, reg::probe_link::kOpSink, sink));
+  CHECK(r.size() == 5 && r[3] == kResolutionCompleted);
+}
+
 // core §2.3: an unknown non-critical TLV is ignored and nothing says so (no ignored list, tags 0x00 and 0x7F included);
 // an unknown critical one is refused unsupported with its tag as received; an implemented TLV with another length than
 // its definition is malformed, critical or not.
@@ -704,6 +728,7 @@ int main() {
   testConfirmTransportEveryKind();
   testTransportsAllChosen();
   testOps();
+  testSourceOfAShortAnswerBuffer();
   testUnknownTlvs();
   testResendByCorr();
   testNoResume();

@@ -490,7 +490,6 @@ class Endpoint {
   friend class Link;
   Result portSpeed(const uint8_t *payload, size_t length, uint8_t *out, size_t capacity);
   Result portState(const uint8_t *payload, size_t length, uint8_t *out, size_t capacity);
-  size_t maxFrameIn() const { return tr(current_).max_frame; }   // the request's route
   void speedApply();             // the switch or revert a request asked for, after its answer
   void speedRevert();            // back to the boot speed (nothing when there already)
   void speedPoll();              // the try deadline, the idle limit, a revert the session's end asked for
@@ -582,10 +581,11 @@ class Endpoint {
   uint32_t remaining() const;
 };
 
-// oep.probe.link (oep-if-link): the link test - source (length(u32) -> len(u16) data, byte k = k & 0xFF, at most
-// max_frame - 7: the answer's header and len) and sink (count(u16) data -> nothing; at most max_frame - 12: the
-// request's header 10 and count 2) - and, when the endpoint has a port_speed handler (setPortSpeed), port_speed on a
-// UART bridge. An optional interface: a probe lists at most one; add it like any other (endpoint.add(link)).
+// oep.probe.link (oep-if-link): the link test - source (length(u32) -> len(u16) data, byte k = k & 0xFF, at most what
+// one answer holds: max_frame - 7, the answer's header and len, or less where the answer buffer is shorter) and sink
+// (count(u16) data -> nothing; at most max_frame - 12: the request's header 10 and count 2) - and, when the endpoint
+// has a port_speed handler (setPortSpeed), port_speed on a UART bridge. An optional interface: a probe lists at most
+// one; add it like any other (endpoint.add(link)).
 class Link final : public Interface {
  public:
   explicit Link(Endpoint &endpoint) : endpoint_(endpoint) {}

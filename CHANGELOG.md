@@ -26,9 +26,14 @@
   自分でリセットして戻り、止まり方がファームの文字列に出る（実装の値と限界 §2.1、§2.2）。
 - (EN) The capture guide has the CH32H417's fast logic capture: its pins, width, rates and practical limits.
 - (JA) キャプチャの案内に、CH32H417 の高速なロジックのキャプチャ（端子、幅、速さ、実用の上限）を足した。
-- (EN) The specification implemented is oep-spec 2480d52 (the rules about versions are rewritten; reset to run is one reset; the numbers are the
-  same).
-- (JA) 実装する仕様を oep-spec 2480d52 にした（版についての決まりの書き直しと、「走らせる」リセットは 1 回という規則。番号は同じ）。
+- (EN) ESP32-P4 / P4X: the link test's source (`oep linktest`) failed when asked for more than one of the probe's answers holds. It now returns what
+  the answer holds, as the specification has it (link §2).
+- (JA) ESP32-P4 / P4X: リンク試験の source（`oep linktest`）が、プローブの 1 つの応答に入る量より多く頼まれると失敗していた。応答に入る量を返すように
+  した（仕様の link §2 のとおり）。
+- (EN) The specification implemented is oep-spec 70be63d (the rules about versions are rewritten; reset to run is one reset; source returns what
+  one answer holds; the numbers are the same).
+- (JA) 実装する仕様を oep-spec 70be63d にした（版についての決まりの書き直しと、「走らせる」リセットは 1 回、source は 1 つの応答に入る量まで、という
+  規則。番号は同じ）。
 
 ## 0.0.73
 - (EN) H41x logic stream: when the host goes away during a stream and the plan is released (its lease ends, or the

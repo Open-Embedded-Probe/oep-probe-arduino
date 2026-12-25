@@ -102,13 +102,16 @@ preparation fails, it writes them back and then answers stopped 3 (did not run).
   target can tell that a wire write was lost (DATA0's "received" 0 does not arrive, an answer does not arrive). The same
   frame can arrive twice, and with DMDATA an input byte carried on an answer can be lost. If neither duplicates nor losses are
   allowed, use dmseq.
-- **max_frame is the same on every transport**: one `Endpoint`'s max_frame / window / max_inflight are the same values
-  (`Limits`) on every serial port, USB and TCP connection. describe's TLVs and max_length follow from those values, so they fit
-  in every transport's max_frame (core §7.3, §7.4). There is no per-transport max_frame. A probe with the Wi-Fi items answers
-  max_frame 83 (`wifi_min_max_frame`) or more on every transport (transports §7: the get answer for the single longest value
-  is 19 + 64 = 83 bytes). `Settings::setWifi` returns false and does not declare the Wi-Fi items when the `Endpoint`'s
-  max_frame is below that, and sketches with Wi-Fi (the classic ESP32 firmware's `kMaxFrame` 512, `03.Transports/WifiTcp`'s
-  1024) check it with static_assert.
+- **max_frame is per transport**: USB bulk, HID and TCP connections have the value given to the `Endpoint` (`Limits`), a serial
+  port the smaller of that and `EndpointTables::serial_frame` (2048 by default, 512 on a chip with little RAM). window and
+  max_inflight are the same values on every transport.
+- **One answer can be shorter than max_frame**: an answer goes up to the smaller of the transport's max_frame and the answer
+  buffer. On the ESP32-P4 / P4X's vendor bulk and HID a request goes up to 27136 bytes and an answer up to 16384. The link test's source
+  (`oep linktest`'s `in`) returns what the answer holds (link §2).
+- **The max_frame Wi-Fi needs**: a probe with the Wi-Fi items answers max_frame 82 (`wifi_min_max_frame`) or more on every
+  transport (transports §7: the get answer for the single longest value is 18 + 64 = 82 bytes). `Settings::setWifi` returns false
+  and does not declare the Wi-Fi items when the `Endpoint`'s max_frame is below that, and sketches with Wi-Fi (the classic ESP32
+  firmware's `kMaxFrame` 512, `03.Transports/WifiTcp`'s 1024) check it with static_assert.
 - **Frames are written without stopping midway**: answers and notifications are written one whole frame at a time within one
   `poll()`, with no other work in the middle of a frame (transports §2). The ESP32-P4's vendor bulk puts a whole frame into one
   buffer and drops it whole if it does not fit. It can stall only when the host stops reading and the transport's buffer fills.

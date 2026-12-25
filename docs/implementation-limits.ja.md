@@ -91,10 +91,12 @@ attach の応答の search_retries（仕様では「診断用、数え方は実�
 - **SDI と DMDATA の限界**: この 2 つのコンソールの方式は枠に番号を持たないので、線の書き込みが失われたこと（DATA0 の「受け取った」の
   0 が届かない、答えが届かない）を、probe も target も見分けられない。同じ枠が 2 回届くこと、DMDATA では答えに載せた入力の byte が
   失われることがある。重複も欠落も許されないなら dmseq を使う。
-- **max_frame はどの経路も同じ**: 1 つの `Endpoint` の max_frame / window / max_inflight は、シリアルの口、USB、TCP の接続のすべてで同じ値
-  （`Limits`）。describe の TLV と max_length はその値から決めるので、どの経路の max_frame にも収まる（core §7.3、§7.4）。経路ごとに
-  違う max_frame は持たない。Wi-Fi の項目を持つ probe はどの経路でも max_frame 83（`wifi_min_max_frame`）以上を答える
-  （transports §7: いちばん長い値 1 つの get の応答が 19 + 64 = 83 byte）。`Settings::setWifi` は
+- **max_frame は経路ごと**: USB の bulk、HID、TCP の接続は `Endpoint` に渡した値（`Limits`）、シリアルの口はその値と
+  `EndpointTables::serial_frame`（既定 2048、RAM の少ない石は 512）の小さいほう。window と max_inflight はどの経路も同じ値。
+- **1 つの応答は max_frame より短いことがある**: 応答は、経路の max_frame と応答のバッファの小さいほうまで。ESP32-P4 / P4X の vendor bulk と HID は、
+  要求が 27136 byte まで、応答は 16384 byte まで。リンク試験の source（`oep linktest` の `in`）は、応答に入る量を返す（link §2）。
+- **Wi-Fi に要る max_frame**: Wi-Fi の項目を持つ probe はどの経路でも max_frame 82（`wifi_min_max_frame`）以上を答える
+  （transports §7: いちばん長い値 1 つの get の応答が 18 + 64 = 82 byte）。`Settings::setWifi` は
   `Endpoint` の max_frame がそれ未満なら false を返して Wi-Fi の項目を宣言せず、Wi-Fi を持つ sketch（classic ESP32 の firmware の
   `kMaxFrame` 512、`03.Transports/WifiTcp` の 1024）は static_assert で確かめる。
 - **フレームは途中で止めずに書く**: 応答と通知は 1 つの `poll()` の中で 1 フレームずつ丸ごと書き、フレームの途中でほかの仕事をしない

@@ -1333,11 +1333,12 @@ Result Link::handle(uint8_t op, const uint8_t *payload, size_t length, uint8_t *
     case reg::probe_link::kOpSource: {   // length(u32) [TLV]  ->  len(u16) data [TLV]
       const Result parsed = plainTail(tail, payload, length, 4, out, capacity);
       if (refused(parsed)) return parsed;
-      // at most max_frame - 7 (the answer's header 5 and len 2)
-      const size_t most = endpoint_.maxFrameIn() - kResultHeader - 2;
+      // at most what one answer on this route holds: max_frame - 7 (the header 5 and len 2), less where the answer
+      // buffer is shorter than max_frame (capacity is the smaller of the two)
+      if (capacity < 2) return failed();
+      const size_t most = capacity - 2;
       size_t n = getU32(payload);
       if (n > most) n = most;
-      if (capacity < 2 + n) return failed();
       putU16(out, static_cast<uint16_t>(n));
       for (size_t k = 0; k < n; ++k) out[2 + k] = static_cast<uint8_t>(k);
       return completed(2 + n);
