@@ -244,6 +244,14 @@ preparation fails, it writes them back and then answers stopped 3 (did not run).
   and then the chip is reset.
 - ESP32 / ESP32-P4: panic and the interrupt watchdog (300 ms) reset the chip (the core's sdkconfig). loop() runs under the task
   watchdog (15000 ms).
+- ESP32-P4 / P4X, the watch over USB: when only the HS USB device has stopped while loop() still comes round, the device is
+  taken off the bus and the chip is reset. It counts as stopped when the interrupt leaves an event the controller raised
+  unserved for 5 seconds on end, when the USB task leaves an event the interrupt passed on untaken for 5 seconds on end, or
+  when a device that once had an address gets none for 10 seconds in all while the bus runs (SOF arrives). It looks every
+  100 ms, and one look that finds it otherwise starts the count again. While the host sends nothing, a stopped device is not
+  noticed: a stopped interrupt or task is once the host next sends something, and a stopped endpoint 0 alone once the host
+  next resets the bus and tries to give the device its address again. An unplugged or suspended bus, and a host that never
+  gave the device an address, do not count.
 - **Safe boot**: a boot ended by the firmware itself crashing (RP2: a watchdog reset marked by `BootGuard::crashed()`. ESP:
   panic, interrupt watchdog, task watchdog, CPU lockup) counts 1 if it comes within 30 seconds of the previous boot. After 3 in
   a row, that one boot is a safe boot: the saved settings' pass-through (console §2.1) attach and the console on it are not
@@ -259,7 +267,10 @@ preparation fails, it writes them back and then answers stopped 3 (did not run).
 fn 0's describe firmware appends, after the version, what ended the previous boot in parentheses: `<version> (<note>)`. The
 note is `<reset> at <n> s` or `update to <slot> did not reach setup: <reset>` (the updated image did not reach setup()).
 `<reset> at <n> s` is only for resets the firmware did not intend (crashed, stalled) and brownout: on ESP panic, task-wdt,
-int-wdt, cpu-lockup, brownout; on RP2 crash (marked by `BootGuard::crashed()`: panic, HardFault, loop() stalled). After power
+int-wdt, cpu-lockup, brownout; on RP2 crash (marked by `BootGuard::crashed()`: panic, HardFault, loop() stalled); the ESP32-P4 /
+P4X watch over USB (§2.1) gives `crash at <n> s: usb ...`. After `usb` comes how it stopped: `irq` (the interrupt: GINTSTS,
+GINTMSK, DAINT, GAHBCFG), `task` (the USB task: its FreeRTOS state and the code addresses on its stack, which addr2line turns
+into functions with the build's ELF) or `ep0` (endpoint 0: GINTSTS, DOEPCTL0, DOEPINT0, DOEPTSIZ0). After power
 on, a restart the probe did itself, or an external reset, nothing is appended. External resets: the reset pin (including
 esptool's DTR / RTS), the USB-Serial/JTAG reset, a debugger's JTAG reset, a software restart the probe did not do, an RTC
 watchdog reset without panic (esptool's watchdog reset), an RP2 watchdog reset without the mark (restarts such as

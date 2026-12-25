@@ -121,6 +121,18 @@ static void testLastBoot() {
   BootGuard::crashed(BootGuard::kWhereStall);
   reset(5, 0x150000);
   CHECK(is("crash at 3 s: stall"));
+  // ESP: what the sketch found stuck, as text (crashedNote); a fast one counted, one after kStableMs not
+  run(3000);
+  BootGuard::crashedNote("usb irq 04080000 000c3014 00010000 0000002f");
+  reset(2, 0x150000);
+  CHECK(is("crash at 3 s: usb irq 04080000 000c3014 00010000 0000002f") && BootGuard::crashes() > 0);
+  run(BootGuard::kStableMs + 2000);
+  BootGuard::crashedNote("0123456789012345678901234567890123456789012345678901234567890123456789");   // over kNoteBytes
+  reset(2, 0x150000);
+  CHECK(is("crash at 32 s: 0123456789012345678901234567890123456789012345678901234") && BootGuard::crashes() == 0);
+  run(1000);
+  reset(2, 0x150000);                            // a panic after it: the note is gone
+  CHECK(is("panic at 1 s"));
   run(1000);
   reset(5, 0x150000);                            // read once: the next unmarked boot says nothing
   CHECK(is(""));

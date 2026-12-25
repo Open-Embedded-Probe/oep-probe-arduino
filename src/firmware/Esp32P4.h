@@ -45,12 +45,15 @@
 #include <esp_app_desc.h>
 #include <esp_app_format.h>
 #include <esp_ota_ops.h>
+#include <soc/usb_dwc_struct.h>
 #include <soc/usb_serial_jtag_reg.h>
+#include <esp_private/freertos_debug.h>
 #include <EspUsbDevice.h>
 
 #include <OepAnalog.h>
 #include <OepBind.h>
 #include <OepBootGuard.h>
+#include <OepUsbWatch.h>
 #include <OepCapture.h>
 #include <OepCaptureGroup.h>
 #include <OepCh32Dm.h>
@@ -595,6 +598,59 @@ static void restartProbe() {
   esp_restart();
 }
 
+// The HS device stopped while loop() comes round (OepUsbWatch.h): a probe on the bench stayed enumerated, answered no
+// request on endpoint 0 and no bus reset, and only cutting its power brought it back. The watch samples the controller
+// from loop(); a stall takes the device off the bus and resets the chip, and the next boot's firmware text says which
+// it was with the registers, or for the USB task its state and the code addresses on its stack (addr2line on the
+// build's ELF; those in RAM, FreeRTOS's, left out).
+// Whether an event waits for EspUsbDevice's task is not in its public API: weak, so a version without it still links
+// and that one check is off.
+extern "C" bool espusb_device_events_pending() __attribute__((weak));
+extern "C" const char _text_start[], _text_end[];
+static void usbTaskNote(char *note, size_t size) {
+  const TaskHandle_t task = xTaskGetHandle("espusb-device");
+  TaskSnapshot_t s;
+  if (!task || vTaskGetSnapshot(task, &s) != pdTRUE) {
+    snprintf(note, size, "usb task gone");
+    return;
+  }
+  int n = snprintf(note, size, "usb task %d", static_cast<int>(eTaskGetState(task)));
+  uint32_t last = 0;
+  for (auto *p = reinterpret_cast<const uint32_t *>(s.pxTopOfStack), *end = reinterpret_cast<const uint32_t *>(s.pxEndOfStack);
+       p < end && n > 0 && static_cast<size_t>(n) + 9 < size; ++p) {
+    if (*p < reinterpret_cast<uint32_t>(_text_start) || *p >= reinterpret_cast<uint32_t>(_text_end) || *p == last) continue;
+    last = *p;
+    n += snprintf(note + n, size - n, " %08lx", static_cast<unsigned long>(last));
+  }
+}
+static void watchUsb() {
+  static oep::UsbWatch watch;
+  if (!watch.due(millis()) || !usbDevice.started()) return;
+  usb_dwc_dev_t &usb = USB_DWC_HS;
+  usb_dwc_gintsts_reg_t raised;
+  raised.val = usb.gintsts_reg.val;
+  const oep::UsbWatch::Stall stall = watch.check({
+      raised.usbrst || raised.enumdone || raised.iepint || raised.oepint,
+      espusb_device_events_pending && espusb_device_events_pending(),
+      usb.dcfg_reg.devaddr != 0,
+      usb.dsts_reg.soffn,
+  });
+  if (stall == oep::UsbWatch::Stall::kNone) return;
+  char note[oep::BootGuard::kNoteBytes];
+  if (stall == oep::UsbWatch::Stall::kTask) {
+    usbTaskNote(note, sizeof note);
+  } else {
+    const bool irq = stall == oep::UsbWatch::Stall::kIrq;
+    snprintf(note, sizeof note, "usb %s %08lx %08lx %08lx %08lx", irq ? "irq" : "ep0", static_cast<unsigned long>(raised.val),
+             static_cast<unsigned long>(irq ? usb.gintmsk_reg.val : usb.doepctl0_reg.val),
+             static_cast<unsigned long>(irq ? usb.daint_reg.val : usb.doepint0_reg.val),
+             static_cast<unsigned long>(irq ? usb.gahbcfg_reg.val : usb.doeptsiz0_reg.val));
+  }
+  usb.dctl_reg.sftdiscon = 1;   // off the bus here: EspUsbDevice's end() waits for the task, which may be what is stuck
+  delay(oep::kRestartDetachMs);
+  oep::BootGuard::crashedNote(note);
+}
+
 static size_t describeProbe() {
   oep::TlvWriter w(probeTlv, sizeof probeTlv);
   uint8_t id[17];
@@ -672,5 +728,6 @@ inline void firmwareLoop() {
   oep::BootGuard::poll();
   endpoint.poll();
   loopWork.run();
+  watchUsb();
   oep::firmware.runLoop();
 }

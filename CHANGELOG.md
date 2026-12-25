@@ -18,6 +18,12 @@
 - (JA) oep.fixture.spi-controller（クラシック以外の ESP32）: 線に出る SCK が configure の答えの速さになった。これまでは MISO を読む時間の分、
   1 ビットごとに長くなっていた。1 つの要求の中の転送の間隔も、頼んだ時間により近くなった。短い転送（setup から hold まで 150 us 以内）は、
   割り込みで途中のビットが伸びない。
+- (EN) ESP32-P4 / P4X: a probe whose USB device stopped while the rest of the firmware ran stayed on the bus and answered nothing until its power was
+  cut. The firmware now watches its USB device: once the host sends something to a stopped one (or, when only endpoint 0 stopped, resets the
+  bus), the probe resets by itself and comes back, and its firmware text says how it stopped (implementation limits §2.1, §2.2).
+- (JA) ESP32-P4 / P4X: ファームのほかの部分は動いているのに USB だけが止まると、プローブはバスに見えたまま何も答えず、電源を切るまで戻らなかった。
+  ファームが自分の USB を見張るようにした。止まった後にホストが何かを送ると（endpoint 0 だけが止まったときは、バスをリセットすると）、プローブが
+  自分でリセットして戻り、止まり方がファームの文字列に出る（実装の値と限界 §2.1、§2.2）。
 - (EN) The capture guide has the CH32H417's fast logic capture: its pins, width, rates and practical limits.
 - (JA) キャプチャの案内に、CH32H417 の高速なロジックのキャプチャ（端子、幅、速さ、実用の上限）を足した。
 - (EN) The specification implemented is oep-spec 2480d52 (the rules about versions are rewritten; reset to run is one reset; the numbers are the

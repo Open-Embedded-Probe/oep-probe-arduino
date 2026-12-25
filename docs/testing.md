@@ -41,6 +41,7 @@ plugin.
 | Folder | What it checks | Equipment |
 |---|---|---|
 | `p4_uart_bridge` | writing through the ESP32-P4 / P4X UART bridge (GPIO37 / 38), OEP answering on the same port, and those 2 pins not offered to fixtures | a P4 board with a USB-UART on GPIO37 / 38 |
+| `p4_usb_watch` | the ESP32-P4 / P4X watch over USB: with the interrupt, the USB task or endpoint 0 stopped on purpose, the probe resets by itself, comes back and its firmware text says how it stopped; in steady use and left alone it does not reset | a P4 / P4X probe on its HS port (nothing wired). Write the released firmware back afterwards |
 | `esp32_uart_bridge` | writing through the classic ESP32 UART bridge (UART0), OEP answering on the same port, and the Wi-Fi TCP listener being created at boot and listed among the transports | a classic ESP32 board with a USB-UART on UART0 |
 
 ## Order of verifying candidate firmware

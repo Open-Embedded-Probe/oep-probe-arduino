@@ -40,6 +40,7 @@ testpaths に入れないので、`uv run pytest` では集めません。流す
 | フォルダ | 確かめること | 機材 |
 |---|---|---|
 | `p4_uart_bridge` | ESP32-P4 / P4X の UART bridge（GPIO37 / 38）から書き込み、同じ口で OEP が答え、その 2 本を fixture に出さない | GPIO37 / 38 に USB-UART を持つ P4 のボード |
+| `p4_usb_watch` | ESP32-P4 / P4X の USB の見張り: 割り込み、USB のタスク、endpoint 0 をわざと止めると自分でリセットして戻り、止まり方がファームの文字列に出る。使い続けても放置してもリセットしない | HS の口につないだ P4 / P4X のプローブ（配線なし）。終わったら配布の firmware を書き戻す |
 | `esp32_uart_bridge` | classic ESP32 の UART bridge（UART0）から書き込み、同じ口で OEP が答え、Wi-Fi の TCP の待ち受けが起動時に作られて経路に並ぶ | UART0 に USB-UART を持つ classic ESP32 のボード |
 
 ## 候補 firmware を検証する順序

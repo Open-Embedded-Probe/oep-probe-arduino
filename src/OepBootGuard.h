@@ -10,7 +10,8 @@
 //   the bus and resets the chip. A core locked up, or interrupts off for good, stops the feeding: the watchdog resets.
 //   ESP32 / ESP32-P4: a panic and the interrupt watchdog already reset the chip (the core's sdkconfig: panic print and
 //   reboot, INT_WDT 300 ms); begin() also puts loop() under the task watchdog with kStallMs (the core watches only
-//   CPU0's idle task, and loop() runs on CPU1).
+//   CPU0's idle task, and loop() runs on CPU1). Neither sees a USB device of the chip's own that stopped while loop()
+//   comes round: the P4's sketch watches it (OepUsbWatch.h) and ends in crashedNote().
 //
 //   Fast crash-boots counted. A boot whose reset was a crash the firmware itself ended in (RP2: crashed()'s mark - a
 //   watchdog reset without it is picotool's, the boot ROM's or a debugger's reboot; ESP: esp_reset_reason a panic, the
@@ -77,6 +78,16 @@ class BootGuard {
   static void crashed(Where where = kWhereUnknown, uint32_t address = 0);
 #else
   [[noreturn]] static void crashed(Where where = kWhereUnknown, uint32_t address = 0);
+#endif
+#if defined(ARDUINO_ARCH_ESP32) || defined(OEP_HOST_FAKE_BOOT)
+  // ESP: the same with what the sketch found stuck, as text (at most kNoteBytes - 1 characters): the sketch has taken
+  // its USB device off the bus; the panic handler resets the chip. lastBoot then reads "crash at <n> s: <note>".
+  static constexpr size_t kNoteBytes = 56;
+#if defined(OEP_HOST_FAKE_BOOT)
+  static void crashedNote(const char *note);
+#else
+  [[noreturn]] static void crashedNote(const char *note);
+#endif
 #endif
   // The at-boot attach's gate on a USB probe: `configured` is the host having configured the device now.
   static bool attachReady(bool configured);

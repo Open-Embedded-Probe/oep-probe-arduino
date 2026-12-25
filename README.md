@@ -180,7 +180,7 @@ runs all of them against this endpoint.
 | `docs/` | this implementation's values and limits (implementation limits), the verification and transfer procedures |
 
 A sketch includes the same parts as the headers the released firmware (`examples/Firmware/OepProbe`) uses: the core
-(`OepEndpoint.h`, `OepPlatform.h`, `OepPinTable.h`, `OepSettings.h`, `OepChoice.h`, `OepBind.h`, `OepBootGuard.h`,
+(`OepEndpoint.h`, `OepPlatform.h`, `OepPinTable.h`, `OepSettings.h`, `OepChoice.h`, `OepBind.h`, `OepBootGuard.h`, `OepUsbWatch.h`,
 `OepLog.h`, `OepProbeLog.h`), the transports (`OepWifi.h`, `OepTcp.h`, `OepDirectBulkStream.h`, `OepRp2Usb.h`), and the
 standard interfaces and wire physical layers (each row of the table above). The following headers are parts used inside
 those, not included directly from a sketch: `OepFrame.h`, `OepRvswdFrame.h`, `OepDmiPhy.h`, `OepWireGate.h`,

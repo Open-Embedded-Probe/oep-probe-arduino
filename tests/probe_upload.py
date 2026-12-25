@@ -52,16 +52,20 @@ def properties(**values):
                  for arg in ('--upload-property', f'{name}={value}'))
 
 
-def dfu_args(unit):
+def dfu_interface(unit):
     dev = select_usb(usb_devices(), unit)['device']
     interfaces = [i.bInterfaceNumber for i in dev.get_active_configuration()
                   if (i.bInterfaceClass, i.bInterfaceSubClass, i.bInterfaceProtocol) == (0xFE, 1, 2)]
     if len(interfaces) != 1:
         raise RuntimeError(f'expected one DFU download interface, found {interfaces}')
+    return interfaces[0]
+
+
+def dfu_args(unit):
     # A serial selector is mandatory: VID:PID alone could update another probe.
     # dfu_resume.py rather than dfu-util: it goes on after a control transfer times out (dfu-util stops there)
     script = Path(__file__).resolve().with_name('dfu_resume.py')
-    pattern = (f'"{sys.executable}" "{script}" --serial {unit} --intf {interfaces[0]}'
+    pattern = (f'"{sys.executable}" "{script}" --serial {unit} --intf {dfu_interface(unit)}'
                ' "{build.path}/{build.project_name}.bin"')
     return properties(**{'upload.pattern': pattern})
 

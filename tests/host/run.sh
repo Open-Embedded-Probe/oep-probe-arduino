@@ -93,6 +93,9 @@ g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -I"$here/shim" -I"$src" -o 
 g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -DOEP_HOST_FAKE_BOOT -I"$here/shim" -I"$src" -o "$out-boot-guard" \
   "$here/test_boot_guard.cpp" "$src/OepBootGuard.cpp"
 "$out-boot-guard"
+# the watch over a probe's own USB device: what counts as stuck and what never does
+g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -I"$src" -o "$out-usb-watch" "$here/test_usb_watch.cpp"
+"$out-usb-watch"
 g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -I"$here/shim" -I"$src" -o "$out-pad-filter" "$here/test_pad_filter.cpp"
 "$out-pad-filter"
 g++ -std=gnu++17 -Wall -Wextra -Wno-unused-parameter -I"$here/shim" -I"$src" -o "$out-wire" "$here/test_wire.cpp" \

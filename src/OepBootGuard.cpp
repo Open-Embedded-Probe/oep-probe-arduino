@@ -19,6 +19,8 @@
 #endif
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace oep {
 namespace {
@@ -35,7 +37,7 @@ uint8_t gCrashes = 0;
 bool gSettled = false, gUsbSeen = false, gAttachOpen = false;
 uint32_t gUsbSince = 0;
 volatile uint32_t gBeatMs = 0;   // loop()'s last round (RP2: read by the feeding timer's interrupt)
-char gLastBoot[72] = "";          // lastBoot()
+char gLastBoot[96] = "";          // lastBoot()
 
 // What a reset leaves for the next boot: the state (kRunning / kSettled / kPlanned), the fast crash-boots so far, the
 // seconds the boot was up (poll) and the slot a planned restart was to boot (an update just written). Slots: the
@@ -67,6 +69,8 @@ void recordWrite(const Record &r) {
 // 31-2 above it (an instruction's address to within 4 bytes: enough to find the function in the map).
 uint32_t whereRead() { return watchdog_hw->scratch[3]; }
 void whereWrite(uint32_t w) { watchdog_hw->scratch[3] = w; }
+const char *noteRead() { return ""; }   // crashedNote() is the ESP's
+void noteWrite(const char *) {}
 // A watchdog reset is every reboot's way on the RP2: crashed() (a panic, a HardFault, loop() stalled), rp2040.reboot()
 // (planned() marks it), picotool's reboot and the boot ROM's (into and out of BOOTSEL), a debugger's. Only crashed()'s
 // carries the crash mark (kCrashedFast / kCrashedLate); the reset kind alone tells no crash.
@@ -87,9 +91,22 @@ void recordWrite(const Record &r) {
   gKept = r;
   gKeptCheck = recordCheck(r);
 }
-// The ESP32's panic handler keeps its own reasons (resetName): nothing more is kept here.
+// The ESP32's panic handler keeps its own reasons (resetName): no address is kept here, only crashedNote()'s text.
 uint32_t whereRead() { return 0; }
 void whereWrite(uint32_t) {}
+RTC_NOINIT_ATTR char gKeptNote[BootGuard::kNoteBytes];
+RTC_NOINIT_ATTR uint32_t gKeptNoteCheck;
+uint32_t noteCheck() {
+  uint32_t h = 2166136261u;
+  for (char c : gKeptNote) h = (h ^ static_cast<uint8_t>(c)) * 16777619u;
+  return h;
+}
+const char *noteRead() { return gKeptNoteCheck == noteCheck() && !gKeptNote[sizeof gKeptNote - 1] ? gKeptNote : ""; }
+void noteWrite(const char *note) {
+  memset(gKeptNote, 0, sizeof gKeptNote);
+  strncpy(gKeptNote, note, sizeof gKeptNote - 1);
+  gKeptNoteCheck = noteCheck();
+}
 Reset resetKind() {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON: return Reset::kPowerOn;
@@ -143,6 +160,9 @@ void recordWrite(const Record &r) { g_boot_record = {true, r.state, r.count, r.u
 uint32_t gFakeWhere = 0;   // the RP2's watchdog scratch 3
 uint32_t whereRead() { return gFakeWhere; }
 void whereWrite(uint32_t w) { gFakeWhere = w; }
+char gFakeNote[BootGuard::kNoteBytes] = "";   // the ESP's RTC memory
+const char *noteRead() { return gFakeNote; }
+void noteWrite(const char *note) { snprintf(gFakeNote, sizeof gFakeNote, "%s", note); }
 Reset resetKind() { return g_boot_reset_crash ? Reset::kPanic : static_cast<Reset>(g_boot_reset_kind); }
 bool crashReset(Reset r) { return r == Reset::kPanic || r == Reset::kTaskWdt; }
 uint32_t runningSlot() { return g_boot_running_slot; }
@@ -153,6 +173,8 @@ bool recordRead(Record &) { return false; }
 void recordWrite(const Record &) {}
 uint32_t whereRead() { return 0; }
 void whereWrite(uint32_t) {}
+const char *noteRead() { return ""; }
+void noteWrite(const char *) {}
 Reset resetKind() { return Reset::kPowerOn; }
 bool crashReset(Reset) { return false; }
 uint32_t runningSlot() { return 0; }
@@ -167,7 +189,7 @@ bool markedCrash(const Record &r) { return r.state == kCrashedFast || r.state ==
 // everything else: a power-on, a restart on purpose, and a reset from outside that the firmware cannot tell from a
 // planned reboot (the reset pin, esptool's DTR / RTS, the USB-Serial/JTAG's reset, a debugger's, a software restart not
 // by the probe, an RTC watchdog reset with no panic behind it; RP2: picotool's and the boot ROM's watchdog reboots).
-void describeLastBoot(bool valid, const Record &before, Reset reset, bool crash, uint32_t where) {
+void describeLastBoot(bool valid, const Record &before, Reset reset, bool crash, uint32_t where, const char *note) {
   gLastBoot[0] = 0;
   if (!valid) return;
   const uint32_t running = runningSlot();
@@ -185,6 +207,8 @@ void describeLastBoot(bool valid, const Record &before, Reset reset, bool crash,
       else
         snprintf(gLastBoot + n, sizeof gLastBoot - n, kind == BootGuard::kWhereFault ? ": hardfault pc 0x%08lx" :
                  ": panic from 0x%08lx", static_cast<unsigned long>(address));
+    } else if (markedCrash(before) && *note && n > 0 && static_cast<size_t>(n) < sizeof gLastBoot) {
+      snprintf(gLastBoot + n, sizeof gLastBoot - n, ": %s", note);
     }
   }
 }
@@ -238,8 +262,9 @@ void BootGuard::begin() {
   const bool crash = (valid && markedCrash(before)) || crashReset(reset);
   const bool fast = valid && (before.state == kCrashedFast || (before.state == kRunning && crashReset(reset)));
   gCrashes = fast ? static_cast<uint8_t>(before.count >= 254 ? 255 : before.count + 1) : 0;
-  describeLastBoot(valid, before, reset, crash, whereRead());
+  describeLastBoot(valid, before, reset, crash, whereRead(), noteRead());
   whereWrite(0);
+  noteWrite("");
   gSettled = gUsbSeen = gAttachOpen = false;
   gUsbSince = 0;
   gRecord = {kRunning, gCrashes, 0, 0};
@@ -291,11 +316,21 @@ void BootGuard::crashed(Where where, uint32_t address) {
 }
 #elif defined(ARDUINO_ARCH_ESP32)
 void BootGuard::crashed(Where, uint32_t) { abort(); }   // the panic handler resets the chip
+void BootGuard::crashedNote(const char *note) {
+  noteWrite(note);
+  gRecord.state = gRecord.state == kSettled ? kCrashedLate : kCrashedFast;
+  recordWrite(gRecord);
+  abort();
+}
 #elif defined(OEP_HOST_FAKE_BOOT)
 void BootGuard::crashed(Where where, uint32_t address) {   // as the RP2's: the mark, then the (fake) watchdog reset is the test's next boot
   whereWrite((address & ~3u) | where);
   gRecord.state = gRecord.state == kSettled ? kCrashedLate : kCrashedFast;
   recordWrite(gRecord);
+}
+void BootGuard::crashedNote(const char *note) {
+  noteWrite(note);
+  crashed();
 }
 #endif
 

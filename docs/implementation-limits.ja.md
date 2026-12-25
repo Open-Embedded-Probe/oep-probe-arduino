@@ -210,6 +210,12 @@ attach の応答の search_retries（仕様では「診断用、数え方は実�
   max_op_ms + 5000 ms（15000 ms）回らなければリセットする。panic と HardFault は、device を bus から外してからチップをリセットする。
 - ESP32 / ESP32-P4: panic と割り込みの watchdog（300 ms）はチップをリセットする（core の sdkconfig）。loop() は task watchdog
   （15000 ms）の下で走る。
+- ESP32-P4 / P4X の USB の見張り: loop() は回っているのに HS の USB の device だけが止まったとき、device を bus から外してからチップを
+  リセットする。止まったと見るのは、controller の出したイベントを割り込みが 5 秒続けて処理しない、割り込みの渡したイベントを USB の
+  タスクが 5 秒続けて受け取らない、一度アドレスをもらった device が、bus が動いている（SOF が来ている）のに合わせて 10 秒アドレスを
+  もらえない、のどれか。100 ms ごとに見て、一度でもそうでなければ数え直す。host が何も送らない間は、止まっていても分からない。
+  割り込みかタスクの停止は次に host が何かを送ったときに、endpoint 0 だけの停止は次に host がバスをリセットしてアドレスを付け直そうと
+  したときに分かる。ケーブルを抜いた、suspend した、host が一度もアドレスを付けていないときは数えない。
 - **safe boot**: firmware 自身が落ちて終わった起動（RP2: `BootGuard::crashed()` が印を付けた watchdog のリセット。ESP: panic、割り込みの
   watchdog、task watchdog、CPU lockup）が、前の起動から 30 秒以内に来たら 1 つ数える。3 回続いたら、その 1 回の起動は safe boot: 保存した設定の素通し（console §2.1）の attach と、それに乗るコンソールを始めない。
   30 秒動いた起動、firmware が自分でした再起動、ほかのリセット（電源投入、リセットのピン、外からのリセット）は数を 0 に戻す。
@@ -223,7 +229,9 @@ attach の応答の search_retries（仕様では「診断用、数え方は実�
 fn 0 の describe の firmware は、版の後ろに、前の起動を何が終わらせたかを括弧で付ける: `<version> (<note>)`。note は
 `<reset> at <n> s` か、`update to <slot> did not reach setup: <reset>`（更新した image が setup() に届かなかった）。`<reset> at <n> s` は
 firmware が意図しなかったリセット（落ちた、止まった）と brownout だけ: ESP は panic、task-wdt、int-wdt、cpu-lockup、brownout、RP2 は crash
-（`BootGuard::crashed()` が印を付けたもの: panic、HardFault、loop() の停止）。電源投入、probe が自分でした再起動、外からのリセットの後は
+（`BootGuard::crashed()` が印を付けたもの: panic、HardFault、loop() の停止）、ESP32-P4 / P4X の USB の見張り（§2.1）は `crash at <n> s: usb ...`。
+`usb` の後ろは止まり方で、`irq`（割り込み。GINTSTS、GINTMSK、DAINT、GAHBCFG）、`task`（USB のタスク。FreeRTOS の状態と、その
+スタックにあるコードのアドレス。build の ELF と addr2line で関数が分かる）、`ep0`（endpoint 0。GINTSTS、DOEPCTL0、DOEPINT0、DOEPTSIZ0）。電源投入、probe が自分でした再起動、外からのリセットの後は
 何も付けない。外からのリセット: リセットのピン（esptool の DTR / RTS を含む）、USB-Serial/JTAG のリセット、debugger の JTAG リセット、
 probe がしていない software の再起動、panic の無い RTC watchdog のリセット（esptool の watchdog リセット）、RP2 の印の無い watchdog
 のリセット（`picotool load -x` などの再起動、boot ROM、debugger）。

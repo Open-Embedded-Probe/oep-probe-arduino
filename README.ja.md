@@ -172,7 +172,7 @@ byte の vector は `tests/vectors/` に写し、`tests/host/test_vectors.cpp` �
 | `docs/` | この実装の値と限界（implementation limits）、検証と転送の手順 |
 
 スケッチが include するのは、配布する firmware（`examples/Firmware/OepProbe`）が使うヘッダーと同じ部品にする: 本体（`OepEndpoint.h`、
-`OepPlatform.h`、`OepPinTable.h`、`OepSettings.h`、`OepChoice.h`、`OepBind.h`、`OepBootGuard.h`、`OepLog.h`、`OepProbeLog.h`）、
+`OepPlatform.h`、`OepPinTable.h`、`OepSettings.h`、`OepChoice.h`、`OepBind.h`、`OepBootGuard.h`、`OepUsbWatch.h`、`OepLog.h`、`OepProbeLog.h`）、
 経路（`OepWifi.h`、`OepTcp.h`、`OepDirectBulkStream.h`、`OepRp2Usb.h`）、標準インターフェースと線の物理層（上の表の各行）。
 次のヘッダーは、それらの中で使う部品で、スケッチから直接 include しない: `OepFrame.h`、`OepRvswdFrame.h`、`OepDmiPhy.h`、
 `OepWireGate.h`、`OepWireLoss.h`、`OepLimits.h`、`OepLogicBlocks.h`、`OepAnalogBlocks.h`、`OepSamplerRun.h`、`OepUartRx.h`、
