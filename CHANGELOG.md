@@ -1,6 +1,8 @@
 # Changelog / 変更履歴
 
 ## Unreleased
+
+## 1.0.0
 - (EN) riscv-dm reset: the answer's flags carry only bit0 (reached), the one bit the specification has. The library's headers no longer hold
   numbers the specification dropped (`oep::legacy`), and `Ch32Dm::reset()` takes no argument.
 - (JA) riscv-dm の reset で、答えの flags は仕様にある bit0（到達）だけを返す。仕様から消えた番号（`oep::legacy`）をライブラリの
