@@ -16,6 +16,7 @@ constexpr uint8_t kData0 = 0x04, kData1 = 0x05, kDmControl = 0x10, kDmStatus = 0
 constexpr uint32_t kReader[] = {0x40044180, 0xc1040411, 0x9002c180};
 // Block writer (the reader turned round): lw s0,0(a1); lw s1,0(a0); sw s1,0(s0); addi s0,4; sw s0,0(a1); ebreak
 constexpr uint32_t kBlockWriter[] = {0x41044180, 0x0411c004, 0x9002c180};
+constexpr uint16_t kTrapCsrs[] = {0x342, 0x343};   // mcause, mtval
 }  // namespace
 
 bool Ch32Dm::waitAbstract() {
@@ -37,6 +38,7 @@ bool Ch32Dm::attach() {
   others_stopped_ = 0;
   no_autoexec_ = phy_.noAutoexec();
   slow_runs_ = false;
+  trap_csrs_ = 3;
   phy_.forgetRead();   // the PHY's own reads of its attach went before (readIs)
   // Leave the abstract-command block in a known state. A session that ended mid-sequence can leave autoexec armed
   // on DATA0 or a sticky cmderr behind (2026-09-23).
@@ -566,17 +568,56 @@ bool Ch32Dm::giveGprs() {
   });
 }
 
-// A block op's start: abstractauto (read, then off), the mailbox, the GPRs - each kept over a held link.
-bool Ch32Dm::keepBlock() {
-  cleanup_failed_ = false;
-  return keepAuto() && keepMailbox() && keepGprs();
+// mcause / mtval: an exception in the program buffer writes both (and clears a0 - the GPRs above) while mepc, mstatus
+// and dcsr stay (bench, CH32H417's V3F). A hart stopped in its fault handler before the handler read them would go on
+// with the probe's exception instead of its own. Kept before the first run, as nothing tells it apart afterwards. A
+// CH32V205, V407 and X315 write them too; a CH32V003, V006, V203 and L103 leave both alone (the V00x's mtval reads 0).
+bool Ch32Dm::keepTraps() {
+  if (traps_kept_) return true;
+  faulted_ = false;
+  traps_kept_ = held([&] {
+    for (uint8_t k = 0; k < 2; ++k) {
+      if (!(trap_csrs_ & (1u << k))) continue;
+      cmderr_ = 0;
+      if (readRegisterSure(kTrapCsrs[k], traps_[k])) continue;
+      if (cmderr_ != 2 && cmderr_ != 3) return false;
+      cmderr_ = 0;   // refused, not missed: once more says so (one missed access cannot fake it twice)
+      if (readRegisterSure(kTrapCsrs[k], traps_[k])) continue;
+      if (cmderr_ != 2 && cmderr_ != 3) return false;
+      trap_csrs_ &= static_cast<uint8_t>(~(1u << k));
+      cmderr_ = 0;
+    }
+    return true;
+  });
+  return traps_kept_;
 }
 
-// A block op's exit, whatever happened inside it: the GPRs back, autoexec off, cmderr clear, then the mailbox and
+bool Ch32Dm::giveTraps() {
+  if (!traps_kept_) return true;
+  traps_kept_ = false;
+  if (!faulted_ || !trap_csrs_) return true;
+  return held([&] {
+    if (!autoOffSure()) return false;
+    for (uint8_t k = 0; k < 2; ++k) {
+      if (!(trap_csrs_ & (1u << k))) continue;
+      if (!writeRegisterTaken(kTrapCsrs[k], traps_[k])) return false;   // a CSR may keep a value of its own (WARL)
+    }
+    return true;
+  });
+}
+
+// A block op's start: abstractauto (read, then off), the mailbox, the GPRs, mcause / mtval - each kept over a held link.
+bool Ch32Dm::keepBlock() {
+  cleanup_failed_ = false;
+  return keepAuto() && keepMailbox() && keepGprs() && keepTraps();
+}
+
+// A block op's exit, whatever happened inside it: mcause / mtval and the GPRs back, autoexec off, cmderr clear, then the mailbox and
 // abstractauto (oep-if-debug §4 table: the probe carries nothing past the answer). Each is read back over a held link;
 // what was not kept is not written. false: something could not be seen back.
 bool Ch32Dm::restoreBlock() {
-  bool back = giveGprs();
+  bool back = giveTraps();
+  back = giveGprs() && back;
   autoOff();
   if (cmderr_) phy_.write(kAbstractCs, 0x700);
   back = giveMailbox() && back;
@@ -772,7 +813,7 @@ Ch32Dm::ResetReport Ch32Dm::reset() {
 }
 
 void Ch32Dm::detach() {
-  gprs_kept_ = kept_ = auto_kept_ = false;   // an op that failed midway left nothing to give back here (it restored its own)
+  gprs_kept_ = traps_kept_ = kept_ = auto_kept_ = false;   // an op that failed midway left nothing to give back here (it restored its own)
   // dmactive stays set (haltreq / resumereq / ndmreset go): writing 0 reset the debug module, which wiped a dmseq
   // frame the target had out in DATA0, and the target, reading 0 as silence, then waited out its timeout - counted in
   // its own reads of DATA0, which the probe's polling slows, so 1-10 s - before posting again (the console came back
@@ -894,6 +935,7 @@ bool Ch32Dm::readWords(uint32_t address, uint32_t *out, size_t words, uint8_t *c
     // reads then returned whatever was left in DATA0, which looks like data and is not.
     // A good look last: no word above met a drop (a stale read).
     done = ok && off && counted && (err == 0 || err == 3) && linkHeld() && phy_.revives() == revives;
+    if (err || !done) faulted_ = true;   // no exception only when the count of runs says each one ended
     if (done && twice) {   // the first good pass waits for a second that agrees; a disagreement starts over
       if (!checking) { first_crc = crc; checking = true; done = false; continue; }
       if (crc != first_crc) { checking = false; done = false; }
@@ -982,6 +1024,7 @@ bool Ch32Dm::writeWordsFast(uint32_t address, const uint32_t *words, size_t coun
     // Not seen through: how far the writer got, read over a held link after steady (whose relink clears abstractauto
     // and cmderr: a cmderr waitAbstract saw is kept from before it).
     uint8_t err = cmderr_;
+    faulted_ = true;   // a store that faulted, or it cannot be told
     steady();
     uint32_t cs = 0;
     if (!held([&] { return readSure(kData1, next) && readSure(kAbstractCs, cs); })) break;
@@ -1326,6 +1369,7 @@ bool Ch32Dm::attachUnderReset(void (*hold)(void *), void (*release)(void *), voi
   phy_.attach();
   no_autoexec_ = phy_.noAutoexec();
   slow_runs_ = false;
+  trap_csrs_ = 3;
   phy_.forgetRead();
   // The part comes out of reset on its default clock: a speed tuned earlier to a sketch's raised clock garbles the
   // halt requests below and the hart runs into its image (2026-09-24, CH32L103: 2 in 10 stopped mid-sketch after a

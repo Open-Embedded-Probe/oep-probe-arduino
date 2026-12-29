@@ -109,6 +109,12 @@ class FakePhy final : public DmiPhy {
   // only, the CH32V003's QingKe V2A), so a write of 0 reads back 0x1800, the value it had. With loader_pc, a run with
   // mstatus.MIE set does not reach its ebreak (an interrupt takes the hart into the application: a lost write)
   uint32_t mstatus = 0;
+  // mcause / mtval with model_block. An exception in the program buffer writes both and clears a0 (a CH32H417's V3F);
+  // no_trap_csrs: the module reads neither (cmderr 2)
+  uint32_t mcause = 0, mtval = 0;
+  bool no_trap_csrs = false;
+  int exceptions = 0;
+  void exception(uint32_t cause, uint32_t value) { cmderr = 3; gpr[10] = 0; mcause = cause; mtval = value; ++exceptions; }
   bool mpp_fixed = false;
   std::map<uint32_t, uint32_t> mem;
   // slow_from: a program-buffer run whose load or store reaches memory at or past it (and below 0x20000000: flash) stays
@@ -135,26 +141,30 @@ class FakePhy final : public DmiPhy {
     const uint16_t regno = command & 0xffff;
     if (command & (1u << 17)) {                             // transfer
       uint32_t *r = regno >= 0x1000 && regno < 0x1020 ? &gpr[regno - 0x1000] : regno == 0x7b1 ? &dpc
-                    : regno == 0x7b0 ? &dcsr : regno == 0x300 ? &mstatus : nullptr;
+                    : regno == 0x7b0 ? &dcsr : regno == 0x300 ? &mstatus
+                    : regno == 0x342 && !no_trap_csrs ? &mcause : regno == 0x343 && !no_trap_csrs ? &mtval : nullptr;
       if (!r) { cmderr = 2; return; }
       if (command & (1u << 16)) *r = data0; else data0 = *r;
       if (mpp_fixed) mstatus |= 0x1800u;
     }
     if (command & (1u << 18)) {                             // postexec: the program buffer, through a0 / a1 as they are
       if (progbuf[0] == 0x40044180u) {                      // reader: lw s0,0(a1); lw s1,0(s0); addi s0,4; sw s1,0(a0); sw s0,0(a1)
-        gpr[8] = load(gpr[11]); gpr[9] = load(gpr[8]); gpr[8] += 4; store(gpr[10], gpr[9]); store(gpr[11], gpr[8]);
+        gpr[8] = load(gpr[11]);
+        if (fault_load && gpr[8] >= fault_load && gpr[8] < 0xe0000000u) { exception(5, gpr[8]); return; }   // the load's exception
+        gpr[9] = load(gpr[8]); gpr[8] += 4; store(gpr[10], gpr[9]); store(gpr[11], gpr[8]);
       } else if (progbuf[0] == 0x41044180u) {               // writer: lw s0,0(a1); lw s1,0(a0); sw s1,0(s0); addi s0,4; sw s0,0(a1)
         gpr[8] = load(gpr[11]); gpr[9] = load(gpr[10]);
-        if (fault_store && gpr[8] == fault_store) { cmderr = 3; return; }   // the store's exception: nothing stored
+        if (fault_store && gpr[8] == fault_store) { exception(7, gpr[8]); return; }   // the store's exception: nothing stored
         store(gpr[8], gpr[9]); gpr[8] += 4; store(gpr[11], gpr[8]);
       } else {
-        cmderr = 3;
+        exception(2, 0);
       }
     }
   }
   // the hart's view of memory: DATA0 / DATA1 at 0xe0000380 / 0xe0000384, the rest a word memory (a0 or a1 left wrong
   // would read or write the target's memory somewhere else - stray_stores counts the stores outside 0x20000000-0x2000ffff)
   int stray_stores = 0;
+  uint32_t fault_load = 0;          // a load at or past this address faults: the end of a memory (0: none)
   uint32_t fault_store = 0;         // a store to this address faults (cmderr 3), nothing stored (0: none)
   std::map<uint32_t, int> stores;   // the hart's stores to memory, by address (a register with side effects - a flash
                                     // key register - takes each write as one: written twice is not written once)
@@ -1845,6 +1855,74 @@ int main() {
     phy.abstractauto = phy.cmderr = 0;
     phy.glitch_parity = false;
     phy.halted = false;
+  }
+
+  // ---- a block op whose program buffer meets an exception puts mcause and mtval back with the GPRs (oep-if-debug §4):
+  // a read that ends at a memory's last word (its look-ahead faults, the answer is ok), one past the end, a write that
+  // faults - each with a glitch at every access in turn; and a module that reads neither CSR serves the ops as before
+  {
+    phy.halted = false;
+    phy.model_block = true;
+    phy.abstractauto = phy.cmderr = 0;
+    phy.mem.clear();
+    int cases = 0, changed = 0, wrong = 0, clean[4] = {0, 0, 0, 0};
+    for (int none = 0; none < 2; ++none) {
+      phy.no_trap_csrs = none;
+      Result r = call(wire_fixed, WireRvswd::kOpAttach, attachRequest(1), out);
+      CHECK(ok(r) && phy.halted && fixed.connected);
+      const Bytes conn = {uint8_t(fixed.number), uint8_t(fixed.number >> 8), uint8_t(fixed.number >> 16), uint8_t(fixed.number >> 24)};
+      for (int parity = 0; parity < 2; ++parity)
+        for (int kind = 0; kind < 4; ++kind)   // read inside, read to the last word, read past the end, write that faults
+          for (int at = -1; at < (none ? 0 : clean[kind]); ++at) {
+            ++cases;
+            uint32_t gpr[32];
+            for (uint32_t k = 0; k < 32; ++k) gpr[k] = phy.gpr[k] = k ? 0x5a000000u | (k << 16) | uint32_t(at & 0xffff) : 0;
+            phy.mcause = 0x8000000cu;
+            phy.mtval = 0x00001234u;
+            phy.data0 = 0x0000aa55u;
+            phy.data1 = 0x12345678u;
+            phy.cmderr = phy.abstractauto = 0;
+            phy.exceptions = 0;
+            for (uint32_t k = 0; k < 4; ++k) phy.mem[0x20000000u + 4 * k] = 0x0b000000u | k;
+            phy.fault_load = kind == 1 ? 0x20000010u : kind == 2 ? 0x20000008u : 0;
+            phy.fault_store = kind == 3 ? 0x20000008u : 0;
+            phy.glitch_parity = parity;
+            phy.glitch_at = at;
+            const int before = phy.accesses;
+            Bytes rq = cat(conn, {0, 0, 0, 0x20, 4, 0});
+            if (kind == 3) for (int b = 0; b < 16; ++b) rq.push_back(uint8_t(b));
+            r = call(riscv, kind == 3 ? TargetRiscvDm::kOpWriteBlock : TargetRiscvDm::kOpReadBlock, rq, out);
+            phy.glitch_at = -1;
+            if (at < 0) {
+              if (!none) clean[kind] = phy.accesses - before;
+              CHECK((phy.exceptions > 0) == (kind != 0));
+              if (kind < 2) CHECK(ok(r) && out[0] == 4);
+              else CHECK(r.detail != kOutcomeSuccess && out[2] == kStatusFault);
+            }
+            if (ok(r) && kind >= 2) ++wrong;
+            bool same = none || (phy.mcause == 0x8000000cu && phy.mtval == 0x00001234u);
+            for (uint32_t k = 0; k < 32; ++k) same = same && phy.gpr[k] == gpr[k];
+            same = same && phy.data0 == 0x0000aa55u && phy.data1 == 0x12345678u && !phy.cmderr;
+            if (!same) {
+              if (++changed < 6)
+                printf("  block op kind %d, glitch at %d (parity %d): mcause %08x mtval %08x a0 %08x\n", kind, at, parity,
+                       phy.mcause, phy.mtval, phy.gpr[10]);
+            }
+            phy.cmderr = 0;
+            g_millis += 2;
+          }
+      phy.fault_load = phy.fault_store = 0;
+      r = call(wire_fixed, WireRvswd::kOpDetach, conn, out);
+      CHECK(ok(r) && !fixed.connected);
+      phy.halted = false;
+    }
+    CHECK(changed == 0);
+    CHECK(wrong == 0);
+    printf("  block ops that meet an exception: %d cases, %d changed (%d / %d / %d / %d accesses)\n", cases, changed,
+           clean[0], clean[1], clean[2], clean[3]);
+    phy.no_trap_csrs = phy.glitch_parity = false;
+    phy.model_block = false;
+    phy.abstractauto = phy.cmderr = 0;
   }
 
   // ---- write_block's stores exactly once over a link that drops (bench, f594f04: ch32rv writes the CH32L103's flash

@@ -71,8 +71,8 @@ class Ch32Dm {
   ResetReport reset();
   void detach();          // haltreq and the rest lowered, dmactive kept, lines Hi-Z (target keeps running or stays halted)
   // Memory (hart must be halted). readWords uses the autoexec reader with no per-word poll; cmderr is checked once at
-  // the end. Both put s0, s1, a0, a1, DATA1, DATA0 and abstractauto back before returning (§4.5), read back and seen
-  // back over a held link; false when that could not be done.
+  // the end. Both put s0, s1, a0, a1, DATA1, DATA0, abstractauto and, after an exception of their own, mcause and
+  // mtval back before returning (§4.5), read back and seen back over a held link; false when that could not be done.
   bool readWords(uint32_t address, uint32_t *out, size_t words, uint8_t *cmderr = nullptr);
   // writeWordsFast stores each word exactly once - never redone after its store may have run - and says how many it
   // stored (written: in order, seen over a held link; false and fewer than count after a cmderr or a link that did not
@@ -169,6 +169,16 @@ class Ch32Dm {
   uint32_t gprs_[4] = {};
   bool keepGprs();
   bool giveGprs();
+  // mcause / mtval as the target had them: an exception in the program buffer (a load or store at an address with
+  // nothing behind it, the reader's look-ahead past the end of a memory) changes both. Kept by a block op, written back
+  // only when a run of it may have faulted (faulted_). A module that does not read one of them (cmderr, twice): that
+  // one is left alone for the rest of the connection (trap_csrs_: bit k, traps_[k] can be read).
+  bool traps_kept_ = false;
+  bool faulted_ = false;
+  uint8_t trap_csrs_ = 3;
+  uint32_t traps_[2] = {};
+  bool keepTraps();
+  bool giveTraps();
   uint8_t cmderr_ = 0;
   // The module runs no command on a DATA0 access with abstractauto set (a CH32V103's): the block reader and writer run
   // their program once a word by its command instead. Set at attach from the link (DmiPhy::noAutoexec).
@@ -260,8 +270,8 @@ class Ch32Dm {
   bool writeRegisterTaken(uint16_t regno, uint32_t value);
   bool autoOffSure();
   bool cmderrClear();
-  bool keepBlock();                       // a block op's start: abstractauto, the mailbox, the GPRs (each held)
-  bool restoreBlock();                    // a block op's exit: GPRs, the mailbox, then abstractauto (each held, read back)
+  bool keepBlock();                       // a block op's start: abstractauto, the mailbox, the GPRs, mcause / mtval (each held)
+  bool restoreBlock();                    // a block op's exit: mcause / mtval, GPRs, the mailbox, then abstractauto (each held, read back)
   bool cleanup_failed_ = false;           // the last block op's exit could not see its values back (restoreBlock)
 };
 
