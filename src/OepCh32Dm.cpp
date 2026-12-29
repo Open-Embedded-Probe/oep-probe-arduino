@@ -16,7 +16,7 @@ constexpr uint8_t kData0 = 0x04, kData1 = 0x05, kDmControl = 0x10, kDmStatus = 0
 constexpr uint32_t kReader[] = {0x40044180, 0xc1040411, 0x9002c180};
 // Block writer (the reader turned round): lw s0,0(a1); lw s1,0(a0); sw s1,0(s0); addi s0,4; sw s0,0(a1); ebreak
 constexpr uint32_t kBlockWriter[] = {0x41044180, 0x0411c004, 0x9002c180};
-constexpr uint16_t kTrapCsrs[] = {0x342, 0x343};   // mcause, mtval
+constexpr uint16_t kKept[] = {0x1008, 0x1009, 0x100a, 0x100b, 0x342, 0x343};   // s0, s1, a0, a1, mcause, mtval
 }  // namespace
 
 bool Ch32Dm::waitAbstract() {
@@ -38,7 +38,7 @@ bool Ch32Dm::attach() {
   others_stopped_ = 0;
   no_autoexec_ = phy_.noAutoexec();
   slow_runs_ = false;
-  trap_csrs_ = 3;
+  kept_regs_ = 6;
   phy_.forgetRead();   // the PHY's own reads of its attach went before (readIs)
   // Leave the abstract-command block in a known state. A session that ended mid-sequence can leave autoexec armed
   // on DATA0 or a sticky cmderr behind (2026-09-23).
@@ -539,85 +539,59 @@ bool Ch32Dm::readDpc(uint32_t &dpc) {
 // Kept in one held group, each read twice over two sentinels (readRegisterSure): a read over a dropped link or one
 // missed access (the command lost, DATA0 read stale) is never kept - not kept, the op does not run (it would break the
 // target). Read once, a1 came back 0x00000002 after a read_block (4c310a2; see readSure).
+//
+// mcause / mtval with them (kKept[4], [5]): an exception in the program buffer writes both (and clears a0) while mepc,
+// mstatus and dcsr stay (bench: CH32H417, V407, V205, X315; a CH32V003, V006, V203 and L103 leave both alone). A hart
+// stopped in its fault handler before the handler read them would go on with the probe's exception instead of its own.
+// Read before the first run, written back only when a run may have faulted. One the module refuses to read (a cmderr
+// twice: one missed access cannot fake it) is left out of the connection.
 bool Ch32Dm::keepGprs() {
   if (gprs_kept_) return true;
+  faulted_ = false;
   gprs_kept_ = held([&] {
-    for (uint16_t k = 0; k < 4; ++k)
-      if (!readRegisterSure(0x1008 + k, gprs_[k])) return false;
+    for (uint8_t k = 0, refused = 0; k < kept_regs_;) {
+      cmderr_ = 0;
+      if (readRegisterSure(kKept[k], gprs_[k])) { ++k; refused = 0; continue; }
+      if (k < 4 || (cmderr_ | 1) != 3) return false;   // refused: cmderr 2 or 3 (6: a missed access)
+      if (++refused == 2) kept_regs_ = k;
+    }
+    cmderr_ = 0;
     return true;
   });
   return gprs_kept_;
 }
 
-// While still halted, before the mailbox (these go through DATA0). Four register writes with one completion check
+// While still halted, before the mailbox (these go through DATA0). The register writes with one completion check
 // (an abstract command finishes within one DMI transaction), then each read back and compared, in one held
 // group: a write lost to a drop is written again. false: they could not be seen back (the link did not hold).
 bool Ch32Dm::giveGprs() {
   if (!gprs_kept_) return true;
   gprs_kept_ = false;
+  const uint8_t count = faulted_ ? kept_regs_ : 4;
   return held([&] {
     if (!autoOffSure()) return false;
-    for (uint16_t k = 0; k < 4; ++k) {
+    for (uint8_t k = 0; k < count; ++k) {
       phy_.write(kData0, gprs_[k]);
-      phy_.write(kCommand, 0x00230000u | (0x1008 + k));
+      phy_.write(kCommand, 0x00230000u | kKept[k]);
     }
     if (!waitAbstract()) return false;
-    for (uint16_t k = 0; k < 4; ++k)   // over the inverted sentinel: a lost write and a lost read left DATA0 a match
-      if (!readRegisterIs(0x1008 + k, gprs_[k])) return false;
+    for (uint8_t k = 0; k < count; ++k)   // over the inverted sentinel: a lost write and a lost read left DATA0 a match
+      if (!readRegisterIs(kKept[k], gprs_[k])) return false;
     return true;
   });
 }
 
-// mcause / mtval: an exception in the program buffer writes both (and clears a0 - the GPRs above) while mepc, mstatus
-// and dcsr stay (bench, CH32H417's V3F). A hart stopped in its fault handler before the handler read them would go on
-// with the probe's exception instead of its own. Kept before the first run, as nothing tells it apart afterwards. A
-// CH32V205, V407 and X315 write them too; a CH32V003, V006, V203 and L103 leave both alone (the V00x's mtval reads 0).
-bool Ch32Dm::keepTraps() {
-  if (traps_kept_) return true;
-  faulted_ = false;
-  traps_kept_ = held([&] {
-    for (uint8_t k = 0; k < 2; ++k) {
-      if (!(trap_csrs_ & (1u << k))) continue;
-      cmderr_ = 0;
-      if (readRegisterSure(kTrapCsrs[k], traps_[k])) continue;
-      if (cmderr_ != 2 && cmderr_ != 3) return false;
-      cmderr_ = 0;   // refused, not missed: once more says so (one missed access cannot fake it twice)
-      if (readRegisterSure(kTrapCsrs[k], traps_[k])) continue;
-      if (cmderr_ != 2 && cmderr_ != 3) return false;
-      trap_csrs_ &= static_cast<uint8_t>(~(1u << k));
-      cmderr_ = 0;
-    }
-    return true;
-  });
-  return traps_kept_;
-}
-
-bool Ch32Dm::giveTraps() {
-  if (!traps_kept_) return true;
-  traps_kept_ = false;
-  if (!faulted_ || !trap_csrs_) return true;
-  return held([&] {
-    if (!autoOffSure()) return false;
-    for (uint8_t k = 0; k < 2; ++k) {
-      if (!(trap_csrs_ & (1u << k))) continue;
-      if (!writeRegisterTaken(kTrapCsrs[k], traps_[k])) return false;   // a CSR may keep a value of its own (WARL)
-    }
-    return true;
-  });
-}
-
-// A block op's start: abstractauto (read, then off), the mailbox, the GPRs, mcause / mtval - each kept over a held link.
+// A block op's start: abstractauto (read, then off), the mailbox, the GPRs and mcause / mtval - each kept over a held link.
 bool Ch32Dm::keepBlock() {
   cleanup_failed_ = false;
-  return keepAuto() && keepMailbox() && keepGprs() && keepTraps();
+  return keepAuto() && keepMailbox() && keepGprs();
 }
 
-// A block op's exit, whatever happened inside it: mcause / mtval and the GPRs back, autoexec off, cmderr clear, then the mailbox and
+// A block op's exit, whatever happened inside it: the GPRs and mcause / mtval back, autoexec off, cmderr clear, then the mailbox and
 // abstractauto (oep-if-debug §4 table: the probe carries nothing past the answer). Each is read back over a held link;
 // what was not kept is not written. false: something could not be seen back.
 bool Ch32Dm::restoreBlock() {
-  bool back = giveTraps();
-  back = giveGprs() && back;
+  bool back = giveGprs();
   autoOff();
   if (cmderr_) phy_.write(kAbstractCs, 0x700);
   back = giveMailbox() && back;
@@ -813,7 +787,7 @@ Ch32Dm::ResetReport Ch32Dm::reset() {
 }
 
 void Ch32Dm::detach() {
-  gprs_kept_ = traps_kept_ = kept_ = auto_kept_ = false;   // an op that failed midway left nothing to give back here (it restored its own)
+  gprs_kept_ = kept_ = auto_kept_ = false;   // an op that failed midway left nothing to give back here (it restored its own)
   // dmactive stays set (haltreq / resumereq / ndmreset go): writing 0 reset the debug module, which wiped a dmseq
   // frame the target had out in DATA0, and the target, reading 0 as silence, then waited out its timeout - counted in
   // its own reads of DATA0, which the probe's polling slows, so 1-10 s - before posting again (the console came back
@@ -1369,7 +1343,7 @@ bool Ch32Dm::attachUnderReset(void (*hold)(void *), void (*release)(void *), voi
   phy_.attach();
   no_autoexec_ = phy_.noAutoexec();
   slow_runs_ = false;
-  trap_csrs_ = 3;
+  kept_regs_ = 6;
   phy_.forgetRead();
   // The part comes out of reset on its default clock: a speed tuned earlier to a sketch's raised clock garbles the
   // halt requests below and the hart runs into its image (2026-09-24, CH32L103: 2 in 10 stopped mid-sketch after a

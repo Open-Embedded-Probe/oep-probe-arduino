@@ -163,22 +163,15 @@ class Ch32Dm {
   bool countOthers();
   bool haltOthers();
   bool resumeOthers();
-  // s0, s1, a0, a1 as the target had them: kept by a block op before it uses them and written back (read back and
-  // compared) before it returns.
+  // s0, s1, a0, a1, then mcause / mtval as the target had them: kept by a block op before it uses them and written back
+  // (read back and compared) before it returns - the last two only when a run of it may have met an exception, which
+  // changes them (faulted_). kept_regs_: how many of the six this connection's module reads (at least the four).
   bool gprs_kept_ = false;
-  uint32_t gprs_[4] = {};
+  bool faulted_ = false;
+  uint8_t kept_regs_ = 6;
+  uint32_t gprs_[6] = {};
   bool keepGprs();
   bool giveGprs();
-  // mcause / mtval as the target had them: an exception in the program buffer (a load or store at an address with
-  // nothing behind it, the reader's look-ahead past the end of a memory) changes both. Kept by a block op, written back
-  // only when a run of it may have faulted (faulted_). A module that does not read one of them (cmderr, twice): that
-  // one is left alone for the rest of the connection (trap_csrs_: bit k, traps_[k] can be read).
-  bool traps_kept_ = false;
-  bool faulted_ = false;
-  uint8_t trap_csrs_ = 3;
-  uint32_t traps_[2] = {};
-  bool keepTraps();
-  bool giveTraps();
   uint8_t cmderr_ = 0;
   // The module runs no command on a DATA0 access with abstractauto set (a CH32V103's): the block reader and writer run
   // their program once a word by its command instead. Set at attach from the link (DmiPhy::noAutoexec).
@@ -271,7 +264,7 @@ class Ch32Dm {
   bool autoOffSure();
   bool cmderrClear();
   bool keepBlock();                       // a block op's start: abstractauto, the mailbox, the GPRs, mcause / mtval (each held)
-  bool restoreBlock();                    // a block op's exit: mcause / mtval, GPRs, the mailbox, then abstractauto (each held, read back)
+  bool restoreBlock();                    // a block op's exit: the GPRs, mcause / mtval, the mailbox, then abstractauto (each held, read back)
   bool cleanup_failed_ = false;           // the last block op's exit could not see its values back (restoreBlock)
 };
 
