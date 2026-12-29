@@ -5,6 +5,8 @@
   ends at a memory's last word. A target halted in its fault handler kept the cause and address of the probe's exception instead of its own.
 - (JA) riscv-dm の read_block / write_block は、自分の読み書きの例外（無効な番地、記憶の最後の語までの読み）で変わった mcause と mtval を元に戻す。
   これまでは、例外の handler の中で止めた target に、target 自身の例外ではなくプローブの例外の原因と番地が残った。
+- (EN) The specification implemented is oep-spec a5fd228 (read_block / write_block put mcause and mtval back).
+- (JA) 実装する仕様を oep-spec a5fd228 にした（read_block / write_block は mcause と mtval も戻す）。
 
 ## 1.0.0
 - (EN) riscv-dm reset: the answer's flags carry only bit0 (reached), the one bit the specification has. The library's headers no longer hold
