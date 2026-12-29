@@ -34,6 +34,10 @@
   one answer holds; the numbers are the same).
 - (JA) 実装する仕様を oep-spec 70be63d にした（版についての決まりの書き直しと、「走らせる」リセットは 1 回、source は 1 つの応答に入る量まで、という
   規則。番号は同じ）。
+- (EN) ESP32-P4 / P4X: EspUsbDevice 3.4.3 (was 3.4.0). The probe's USB could stop answering when the host's ACK of an endpoint 0 answer was
+  lost on the wire, and stayed so until the watch over the USB device restarted it or its power was cut.
+- (JA) ESP32-P4 / P4X: EspUsbDevice を 3.4.3 に上げた（3.4.0 から）。エンドポイント 0 の答えに対するホストの ACK が線の上で失われると、
+  プローブの USB が答えなくなり、USB の見張りが再起動するか電源を切るまで戻らないことがあった。
 
 ## 0.0.73
 - (EN) H41x logic stream: when the host goes away during a stream and the plan is released (its lease ends, or the

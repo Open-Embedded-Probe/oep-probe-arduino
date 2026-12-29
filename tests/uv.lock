@@ -100,7 +100,7 @@ wheels = [
 
 [[package]]
 name = "oep-client-python"
-version = "0.0.68"
+version = "1.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "hidapi" },
@@ -108,9 +108,9 @@ dependencies = [
     { name = "pyserial" },
     { name = "pyusb" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c3/24/17578417b3f039d07b38d2cf3e493202b72788f6b34f61e9c87429ecadcf/oep_client_python-0.0.68.tar.gz", hash = "sha256:8211285f7bf7071881782bc489e9ea194429eda586785869c0bfd4dc0bb6692b", size = 2253401, upload-time = "2026-12-17T07:31:41.959Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bc/32/43f45bad243a3185157dc2dec72ef23f3d799e57005d528feba6786a4e8f/oep_client_python-1.0.0.tar.gz", hash = "sha256:dd026d92bb6c222aa26e5b5c12a111e91cb66ee40360c593970059a57ee24e86", size = 2270613, upload-time = "2026-12-29T00:10:11.7Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/00/e2/5ad9f6b9cbafb5bf043f18610dfacecd4596b715497b5ef341d547da137c/oep_client_python-0.0.68-py3-none-any.whl", hash = "sha256:0672b4adf8c4078a833a3cceae6114841613564deec80b76f813f40429b42efc", size = 967054, upload-time = "2026-12-17T07:31:39.604Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/ba/e99eb928464dd8efd7e9aa93f7fc5918a1347b4a395f2d3bd837c0d0eb20/oep_client_python-1.0.0-py3-none-any.whl", hash = "sha256:c3d041738e468ead29cc9621bc4cdedf0d8b23f1df294c6af253dc9d625dbb05", size = 969605, upload-time = "2026-12-29T00:10:09.717Z" },
 ]
 
 [[package]]
@@ -125,7 +125,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "oep-client-python", specifier = "==0.0.68" },
+    { name = "oep-client-python", specifier = "==1.0.0" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-embedded-arduino-cli", specifier = "==1.14.0" },
 ]
